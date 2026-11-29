@@ -1183,7 +1183,7 @@ class TestLoadGatewayConfig:
             "C01ABC": "Code review mode",
         }
 
-    def test_bridges_feishu_allow_bots_from_config_yaml_to_env(self, tmp_path, monkeypatch):
+    def test_external_feishu_config_does_not_publish_core_env(self, tmp_path, monkeypatch):
         hermes_home = tmp_path / ".hermes"
         hermes_home.mkdir()
         config_path = hermes_home / "config.yaml"
@@ -1197,10 +1197,11 @@ class TestLoadGatewayConfig:
 
         load_gateway_config()
 
-        assert os.environ.get("FEISHU_ALLOW_BOTS") == "mentions"
+        # Feishu is an external plugin; core must not synthesize its environment.
+        assert os.environ.get("FEISHU_ALLOW_BOTS") is None
 
     @pytest.mark.parametrize("source", ["dotenv", "inherited"])
-    def test_feishu_allow_bots_env_takes_precedence_over_config_yaml(self, tmp_path, monkeypatch, source):
+    def test_external_feishu_env_is_preserved_by_core(self, tmp_path, monkeypatch, source):
         hermes_home = tmp_path / ".hermes"
         hermes_home.mkdir()
         config_path = hermes_home / "config.yaml"
@@ -1221,7 +1222,7 @@ class TestLoadGatewayConfig:
 
         load_gateway_config()
 
-        assert os.environ.get("FEISHU_ALLOW_BOTS") == ("none" if source == "dotenv" else "all")
+        assert os.environ.get("FEISHU_ALLOW_BOTS") == "none"
 
     def test_bridges_telegram_allow_bots_from_config_yaml_to_env(self, tmp_path, monkeypatch):
         hermes_home = tmp_path / ".hermes"
