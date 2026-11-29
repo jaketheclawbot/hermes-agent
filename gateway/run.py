@@ -44,7 +44,7 @@ from agent.interrupt_compat import request_hard_interrupt
 from agent.message_metadata import ABSORBED_MESSAGE_UIDS, MESSAGE_UID, copy_identity_fields, is_compaction_scaffolding, replay_metadata_fields
 from agent.turn_context import compression_made_progress
 from agent.session_activity import ActivityProvenance, AwakeIdleMeter
-from hermes_cli.config import _is_ssh_remote_tilde_cwd, cfg_get, config_exists
+from hermes_cli.config import _is_ssh_remote_tilde_cwd, config_exists
 from gateway.run_common import _csv_or_list_to_set
 from hermes_cli.fallback_config import pre_agent_fallback_notice
 from gateway.turn_executor import _UnboundedThreadExecutor
@@ -2840,12 +2840,6 @@ def _platform_config_key(platform: Platform) -> str:
     return "cli" if platform == Platform.LOCAL else platform.value
 
 
-def _teams_pipeline_plugin_enabled() -> bool:
-    """Return True when the standalone Teams pipeline plugin is enabled."""
-    enabled = cfg_get(_load_gateway_config(), "plugins", "enabled", default=[])
-    return isinstance(enabled, list) and ("teams_pipeline" in enabled or "teams-pipeline" in enabled)
-
-
 def _gateway_config_home() -> Path:
     """Return the Hermes home that gateway config reads should use."""
     override = get_hermes_home_override()
@@ -3582,103 +3576,6 @@ class GatewayRunner(
 
         self._session_db_handle_cache.close_all(_close)
 
-    def _state_db_handles_snapshot(self) -> list[Any]:
-        """Return each live SessionDB generation once, including multiplex profiles."""
-        handles: list[Any] = []
-        store = getattr(self, "session_store", None)
-        lock = getattr(store, "_db_handles_lock", None)
-        mapping = getattr(store, "_db_handles", None)
-        if lock is not None and mapping is not None:
-            with lock:
-                handles.extend(mapping.values())
-        primary = getattr(store, "_db", None)
-        if primary is not None:
-            handles.append(primary)
-        from persistence_assembly import Persistence
-        handles = [db._bound_store().holder() if isinstance(db, Persistence) else db for db in handles]
-        seen: set[int] = set()
-        return [db for db in handles if db is not None and not (id(db) in seen or seen.add(id(db)))]
-
-    def _state_db_maintenance_config(self) -> dict[str, Any]:
-        """Snapshot maintenance policy for the worker; kept separate for deterministic tests."""
-        return {"poll_seconds": 1.0}
-
-    async def _wait_for_state_db_maintenance_cancel(self, timeout: float) -> None:
-        cancel = self._state_db_maintenance_cancel
-        await asyncio.to_thread(cancel.wait, timeout)
-
-    async def _run_state_db_maintenance(self, db: Any, _config: Optional[dict] = None) -> bool:
-        """Run one deferred FTS reconciliation without taking platforms down on failure."""
-        from gateway.status import write_runtime_status
-        try:
-            completed = await asyncio.to_thread(
-                db.run_deferred_startup_maintenance,
-                self._state_db_maintenance_cancel,
-            )
-            if completed:
-                write_runtime_status(session_store={"search_status": "ready"})
-            return bool(completed)
-        except Exception as exc:
-            # Canonical rows and LIKE fallback remain available; only indexed
-            # search is degraded.  Keep the gateway serving and report truth.
-            logger.error("state.db search maintenance failed for %s: %s", db.db_path, exc, exc_info=True)
-            write_runtime_status(session_store={
-                "search_status": "failed",
-                "maintenance_error": str(exc),
-            })
-            return False
-
-    async def _state_db_maintenance_watcher(self) -> None:
-        """Maintain current and late-opened profile handles after platform connection."""
-        config = self._state_db_maintenance_config()
-        completed: set[int] = set()
-        while self._running and not self._state_db_maintenance_cancel.is_set():
-            for db in self._state_db_handles_snapshot():
-                identity = id(db)
-                if identity in completed or not getattr(db, "state_db_maintenance_pending", False):
-                    continue
-                if await self._run_state_db_maintenance(db, config):
-                    completed.add(identity)
-                if self._state_db_maintenance_cancel.is_set():
-                    break
-            if self._state_db_maintenance_cancel.is_set():
-                break
-            await self._wait_for_state_db_maintenance_cancel(float(config.get("poll_seconds", 1.0)))
-
-    async def _stop_state_db_background_maintenance(self) -> None:
-        """Cancel and join the worker before any SessionDB handle is closed."""
-        self._state_db_maintenance_cancel.set()
-        task = getattr(self, "_state_db_maintenance_task", None)
-        if task is None or task.done():
-            return
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
-
-    def _wire_teams_pipeline_runtime(self) -> None:
-        """Bind the Teams meeting pipeline runtime to Graph webhook ingress (no-op if adapter/plugin off)."""
-        if Platform.MSGRAPH_WEBHOOK not in self.adapters:
-            return
-        if not _teams_pipeline_plugin_enabled():
-            logger.debug("Teams pipeline plugin is disabled; skipping runtime wiring")
-            return
-        try:
-            from plugins.teams_pipeline.runtime import bind_gateway_runtime
-        except Exception as exc:
-            logger.warning("Teams pipeline runtime import failed: %s", exc)
-            return
-        try:
-            bound = bind_gateway_runtime(self)
-        except Exception as exc:
-            logger.warning("Teams pipeline runtime wiring failed: %s", exc)
-            return
-        if bound:
-            logger.info("Teams pipeline runtime bound to msgraph webhook ingress")
-        elif self._teams_pipeline_runtime_error:
-            logger.warning(
-                "Teams pipeline runtime unavailable: %s", self._teams_pipeline_runtime_error)
-
     def _warn_if_docker_media_delivery_is_risky(self) -> None:
         """Warn when Docker-backed gateways lack an explicit export mount: MEDIA delivery runs in the
         gateway process, so model-emitted paths like `/output/report.txt` must be host-readable."""
@@ -4045,8 +3942,8 @@ class GatewayRunner(
     # Plugin-migrated platforms declare ``allow_update_command=True`` on their ``PlatformEntry`` instead.
     _UPDATE_ALLOWED_PLATFORMS = frozenset({
         Platform.TELEGRAM, Platform.SLACK, Platform.WHATSAPP, Platform.SIGNAL, Platform.MATRIX,
-        Platform.EMAIL, Platform.SMS, Platform.DINGTALK,
-        Platform.FEISHU, Platform.WECOM, Platform.WECOM_CALLBACK, Platform.WEIXIN, Platform.BLUEBUBBLES, Platform.QQBOT, Platform.LOCAL,
+        Platform.EMAIL, Platform.SMS,
+        Platform.BLUEBUBBLES, Platform.LOCAL,
     })
 
     def _set_session_env(self, context: SessionContext, *, cwd: str = "") -> list:

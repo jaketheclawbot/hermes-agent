@@ -1,7 +1,9 @@
 """Writable runner initialization, separate from process ownership."""
 from __future__ import annotations
 
+import asyncio
 import logging
+from typing import Any, Optional
 
 logger = logging.getLogger("gateway.run")  # log-record parity with gateway/run.py
 
@@ -152,9 +154,6 @@ class GatewayRuntimeInitMixin:
         self._primary_profile_name = (
             "default" if getattr(self.config, "multiplex_profiles", False) else launch
         )
-        # Teams meeting pipeline runtime (bound later when msgraph_webhook adapter exists).
-        self._teams_pipeline_runtime = None
-        self._teams_pipeline_runtime_error: Optional[str] = None
         # Failed-to-connect platforms for background reconnection: Platform -> {config, attempts, next_retry}
         self._failed_platforms: Dict[Platform, Dict[str, Any]] = {}
         # Strong refs to detached fatal-error handler tasks so the loop can't GC them mid-run.
@@ -208,6 +207,80 @@ class GatewayRuntimeInitMixin:
         # constructor step: its ``git gc`` repacks the whole store (tens of seconds on a GB store) and
         # here it ran before the control socket, adapters and the code_sha stamp — so the first
         # restart of the day (the ``hermes update`` one) looked hung and failed fleet verification.
+
+    def _state_db_handles_snapshot(self) -> list[Any]:
+        """Return each live SessionDB generation once, including multiplex profiles."""
+        handles: list[Any] = []
+        store = getattr(self, "session_store", None)
+        lock = getattr(store, "_db_handles_lock", None)
+        mapping = getattr(store, "_db_handles", None)
+        if lock is not None and mapping is not None:
+            with lock:
+                handles.extend(mapping.values())
+        primary = getattr(store, "_db", None)
+        if primary is not None:
+            handles.append(primary)
+        from persistence_assembly import Persistence
+        handles = [db._bound_store().holder() if isinstance(db, Persistence) else db for db in handles]
+        seen: set[int] = set()
+        return [db for db in handles if db is not None and not (id(db) in seen or seen.add(id(db)))]
+
+    def _state_db_maintenance_config(self) -> dict[str, Any]:
+        """Snapshot maintenance policy for the worker; kept separate for deterministic tests."""
+        return {"poll_seconds": 1.0}
+
+    async def _wait_for_state_db_maintenance_cancel(self, timeout: float) -> None:
+        cancel = self._state_db_maintenance_cancel
+        await asyncio.to_thread(cancel.wait, timeout)
+
+    async def _run_state_db_maintenance(self, db: Any, _config: Optional[dict] = None) -> bool:
+        """Run one deferred FTS reconciliation without taking platforms down on failure."""
+        from gateway.status import write_runtime_status
+        try:
+            completed = await asyncio.to_thread(
+                db.run_deferred_startup_maintenance,
+                self._state_db_maintenance_cancel,
+            )
+            if completed:
+                write_runtime_status(session_store={"search_status": "ready"})
+            return bool(completed)
+        except Exception as exc:
+            # Canonical rows and LIKE fallback remain available; only indexed
+            # search is degraded.  Keep the gateway serving and report truth.
+            logger.error("state.db search maintenance failed for %s: %s", db.db_path, exc, exc_info=True)
+            write_runtime_status(session_store={
+                "search_status": "failed",
+                "maintenance_error": str(exc),
+            })
+            return False
+
+    async def _state_db_maintenance_watcher(self) -> None:
+        """Maintain current and late-opened profile handles after platform connection."""
+        config = self._state_db_maintenance_config()
+        completed: set[int] = set()
+        while self._running and not self._state_db_maintenance_cancel.is_set():
+            for db in self._state_db_handles_snapshot():
+                identity = id(db)
+                if identity in completed or not getattr(db, "state_db_maintenance_pending", False):
+                    continue
+                if await self._run_state_db_maintenance(db, config):
+                    completed.add(identity)
+                if self._state_db_maintenance_cancel.is_set():
+                    break
+            if self._state_db_maintenance_cancel.is_set():
+                break
+            await self._wait_for_state_db_maintenance_cancel(float(config.get("poll_seconds", 1.0)))
+
+    async def _stop_state_db_background_maintenance(self) -> None:
+        """Cancel and join the worker before any SessionDB handle is closed."""
+        self._state_db_maintenance_cancel.set()
+        task = getattr(self, "_state_db_maintenance_task", None)
+        if task is None or task.done():
+            return
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
 
     @property
     def persistence(self):
