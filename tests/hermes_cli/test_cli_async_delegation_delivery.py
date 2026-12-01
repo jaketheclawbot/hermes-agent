@@ -124,7 +124,7 @@ def test_failed_synthetic_turn_releases_claim_and_rearms_owner(monkeypatch):
     released = []
     rearmed = []
     monkeypatch.setattr(
-        "tools.async_delegation.release_event_delivery",
+        "agent.subagents.background.release_event_delivery",
         lambda evt, claim: released.append((evt, claim)),
     )
     monkeypatch.setattr(
@@ -182,7 +182,7 @@ def test_failed_observation_turn_reenters_real_idle_drain(monkeypatch):
     registry.completion_queue.put(event)
     monkeypatch.setattr("tools.process_registry.process_registry", registry)
     monkeypatch.setattr(
-        "tools.async_delegation.claim_event_delivery",
+        "agent.subagents.background.claim_event_delivery",
         lambda _event, _consumer: "claim",
     )
 
@@ -218,7 +218,7 @@ def test_cli_terminal_ack_write_retries_without_duplicate_turn(monkeypatch):
     ack_results = iter([False, True])
     acked = []
     monkeypatch.setattr(
-        "tools.async_delegation.complete_event_delivery",
+        "agent.subagents.background.complete_event_delivery",
         lambda evt, claim: completed.append((evt, claim)),
     )
     monkeypatch.setattr(

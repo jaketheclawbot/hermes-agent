@@ -281,7 +281,7 @@ class CLIChatTurnMixin:
                 # The classic CLI runs the agent on a worker thread, so bind the
                 # parent's context at this spawn boundary just like the gateway's
                 # executor boundary does.
-                from tools.thread_context import propagate_context_to_thread
+                from tools.context import propagate_context_to_thread
                 agent_thread = threading.Thread(
                     target=propagate_context_to_thread(self._chat_run_agent),
                     args=(turn, message),

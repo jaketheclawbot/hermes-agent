@@ -97,7 +97,7 @@ class CLIProcessNotificationsMixin:
 
     def _acknowledge_durable_completion(self, message: _DurableCompletionMessage) -> bool:
         """Acknowledge every producer only after its synthetic turn is durable."""
-        from tools.async_delegation import complete_event_delivery
+        from agent.subagents.background import complete_event_delivery
         from tools.process_registry import process_registry
 
         accepted = True
@@ -129,7 +129,7 @@ class CLIProcessNotificationsMixin:
         self, durable_completion, owner_session_id: str, observed_ids=None,
     ) -> bool:
         """Commit only producer obligations accepted by this exact durable turn."""
-        from tools.async_delegation import release_event_delivery
+        from agent.subagents.background import release_event_delivery
         from tools.process_registry import process_registry
 
         observed = {} if observed_ids is None else {"observed_ids": observed_ids}

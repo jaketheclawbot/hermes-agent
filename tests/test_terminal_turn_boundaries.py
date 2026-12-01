@@ -369,7 +369,7 @@ async def test_real_graceful_drain_includes_bounded_notify_not_servers(registry,
 
 @pytest.mark.parametrize("batch", [False, True])
 def test_executor_construction_failure_removes_phantom_dispatch(monkeypatch, tmp_path, batch):
-    import tools.async_delegation as ad
+    import agent.subagents.background as ad
     from persistence_assembly import profile_scope
     monkeypatch.setattr(ad, "_scope", lambda: profile_scope(home=tmp_path / "dispatch"))
     monkeypatch.setattr(ad, "_records", {})

@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from unittest.mock import patch
 
 from tools import process_registry as pr
-from tools import async_delegation as ad
+from agent.subagents import background as ad
 from persistence_assembly import profile_scope
 
 
@@ -314,7 +314,7 @@ class PonytailDurabilityTests(unittest.TestCase):
         code = r'''
 import json, os, sys, time
 from pathlib import Path
-from tools import async_delegation as ad
+from agent.subagents import background as ad
 from persistence_assembly import profile_scope
 from persistence.sqlite.authority import coordination
 ad._scope = lambda: profile_scope(home=Path(sys.argv[1]).parent)
