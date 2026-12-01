@@ -2,7 +2,7 @@
 
 Covers the canonical fix for issues #4146, #27303, #30882, #33057:
 
-  1. tools.thread_context.propagate_context_to_thread — propagates the agent
+  1. tools.context.propagate_context_to_thread — propagates the agent
      turn's ContextVars AND thread-local approval/sudo callbacks into worker
      threads, and clears the callbacks on teardown.
   2. Local and remote file-RPC carry the cell's authority in real processes.
@@ -27,7 +27,7 @@ from tools import approval as A
 from tools import approval_detection
 from tools import approval_context
 from tools import approval_smart
-from tools.thread_context import propagate_context_to_thread
+from tools.context import propagate_context_to_thread
 from gateway.session_context import clear_session_vars, reset_session_vars, set_session_vars
 from tests.tools._child_env_fixtures import child_env
 
@@ -38,13 +38,13 @@ from tests.tools._child_env_fixtures import child_env
 
 def test_helper_does_not_import_unloaded_callback_modules(monkeypatch):
     """An empty callback set must remain a cheap, side-effect-free lookup."""
-    from tools.thread_context import _callback_api
+    from tools.context import prompt_callback_accessors
 
-    module_names = ("tools.terminal_tool", "agent.vault_backends.unlock")
+    module_names = ("tools.terminal_tool", "agent.vault_backends.unlock", "hermes_cli.plugins")
     for name in module_names:
         monkeypatch.delitem(sys.modules, name, raising=False)
 
-    assert _callback_api() == ()
+    assert prompt_callback_accessors() == ()
     assert all(name not in sys.modules for name in module_names)
 
 

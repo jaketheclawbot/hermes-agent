@@ -54,8 +54,8 @@ class CLIProcessNotificationsMixin:
             queue_admitted_turn(self, store)
             return
         from tools.process_registry import process_registry
-        from tools.async_delegation import claim_event_delivery, complete_event_delivery
-        from tools.process_registry_notifications import (
+        from agent.subagents.background import claim_event_delivery, complete_event_delivery
+        from agent.completion_notices.rendering import (
             HEARTBEAT_DISPLAY_KIND, ProcessNotificationBatch, TimelineNotification, group_process_notifications,
             heartbeat_display_text)
 
@@ -199,7 +199,7 @@ class CLIProcessNotificationsMixin:
         """Unwrap ``_VoiceInputMessage`` / ``_SeededQueryMessage`` -> ``(text_or_tuple, is_voice_input, is_seeded_query)``."""
         from cli import _VoiceInputMessage, _SeededQueryMessage
         from tools.process_registry import process_registry
-        from tools.process_registry_notifications import (
+        from agent.completion_notices.rendering import (
             PROCESS_COMPLETE_DISPLAY_KIND, ProcessNotificationBatch, TimelineNotification)
         if isinstance(user_input, _DurableCompletionMessage):
             user_input = user_input.text
