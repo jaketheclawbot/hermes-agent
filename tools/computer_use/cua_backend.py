@@ -75,7 +75,7 @@ def cua_driver_pinned_status(binary: Optional[str] = None) -> Dict[str, Any]:
             "reason": f"configured cua-driver pin {pin} is not installed",
         }
     try:
-        from tools.environments.local import _sanitize_subprocess_env
+        from terminal_backends.local import _sanitize_subprocess_env
 
         result = subprocess.run(
             [resolved, "--version"],

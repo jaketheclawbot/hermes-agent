@@ -221,7 +221,7 @@ class GatewayShutdownMixin(GatewaySessionEndMixin, GatewayHomeShutdownNoticeMixi
     @staticmethod
     def _active_notify_process_count() -> int:
         try:
-            from tools.process_registry import process_registry
+            from terminal_backends.process_registry import process_registry
             return process_registry.active_notify_process_count()
         except Exception:
             return 0

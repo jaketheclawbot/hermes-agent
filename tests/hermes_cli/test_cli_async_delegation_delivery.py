@@ -128,7 +128,7 @@ def test_failed_synthetic_turn_releases_claim_and_rearms_owner(monkeypatch):
         lambda evt, claim: released.append((evt, claim)),
     )
     monkeypatch.setattr(
-        "tools.process_registry.process_registry.release_consumed_terminal_notifications",
+        "terminal_backends.process_registry.process_registry.release_consumed_terminal_notifications",
         lambda owner: rearmed.append(owner),
     )
 
@@ -143,7 +143,7 @@ def test_successful_turn_acks_original_owner_after_session_rotation(monkeypatch)
     cli.session_id = "compressed-child"
     acked = []
     monkeypatch.setattr(
-        "tools.process_registry.process_registry.acknowledge_consumed_terminal_notifications",
+        "terminal_backends.process_registry.process_registry.acknowledge_consumed_terminal_notifications",
         lambda owner: acked.append(owner) or True,
     )
 
@@ -157,7 +157,7 @@ def test_cli_run_wires_checkpoint_recovery_before_ui(monkeypatch):
     cli.show_banner = lambda: (_ for _ in ()).throw(RuntimeError("stop after recovery"))
     recovered = []
     monkeypatch.setattr(
-        "tools.process_registry.process_registry.recover_from_checkpoint",
+        "terminal_backends.process_registry.process_registry.recover_from_checkpoint",
         lambda: recovered.append(True) or 1,
     )
 
@@ -167,7 +167,7 @@ def test_cli_run_wires_checkpoint_recovery_before_ui(monkeypatch):
 
 
 def test_failed_observation_turn_reenters_real_idle_drain(monkeypatch):
-    from tools.process_registry import ProcessRegistry
+    from terminal_backends.process_registry import ProcessRegistry
 
     registry = ProcessRegistry()
     event = {
@@ -180,7 +180,7 @@ def test_failed_observation_turn_reenters_real_idle_drain(monkeypatch):
     }
     registry._completion_consumed.add("proc-observed")
     registry.completion_queue.put(event)
-    monkeypatch.setattr("tools.process_registry.process_registry", registry)
+    monkeypatch.setattr("terminal_backends.process_registry.process_registry", registry)
     monkeypatch.setattr(
         "agent.subagents.background.claim_event_delivery",
         lambda _event, _consumer: "claim",
@@ -222,11 +222,11 @@ def test_cli_terminal_ack_write_retries_without_duplicate_turn(monkeypatch):
         lambda evt, claim: completed.append((evt, claim)),
     )
     monkeypatch.setattr(
-        "tools.process_registry.process_registry.acknowledge_terminal_notification",
+        "terminal_backends.process_registry.process_registry.acknowledge_terminal_notification",
         lambda sid: acked.append(sid) or next(ack_results),
     )
     monkeypatch.setattr(
-        "tools.process_registry.process_registry.acknowledge_consumed_terminal_notifications",
+        "terminal_backends.process_registry.process_registry.acknowledge_consumed_terminal_notifications",
         lambda _owner: True,
     )
 

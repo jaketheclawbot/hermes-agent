@@ -98,7 +98,7 @@ class CLIProcessNotificationsMixin:
     def _acknowledge_durable_completion(self, message: _DurableCompletionMessage) -> bool:
         """Acknowledge every producer only after its synthetic turn is durable."""
         from agent.subagents.background import complete_event_delivery
-        from tools.process_registry import process_registry
+        from terminal_backends.process_registry import process_registry
 
         accepted = True
         for event, claim in message.deliveries:
@@ -115,7 +115,7 @@ class CLIProcessNotificationsMixin:
         return accepted
 
     def _retry_terminal_acknowledgements(self) -> None:
-        from tools.process_registry import process_registry
+        from terminal_backends.process_registry import process_registry
 
         process_registry.retry_accepted_terminal_acknowledgements()
         pending = getattr(self, "_pending_terminal_ack_retries", None)
@@ -130,7 +130,7 @@ class CLIProcessNotificationsMixin:
     ) -> bool:
         """Commit only producer obligations accepted by this exact durable turn."""
         from agent.subagents.background import release_event_delivery
-        from tools.process_registry import process_registry
+        from terminal_backends.process_registry import process_registry
 
         observed = {} if observed_ids is None else {"observed_ids": observed_ids}
         if getattr(self, "_last_turn_durably_accepted", False) is not True:
@@ -151,7 +151,7 @@ class CLIProcessNotificationsMixin:
         )
 
     def _chat_with_terminal_acceptance(self, message, durable_completion=None, **kwargs):
-        from tools.process_registry import begin_terminal_observation_turn, end_terminal_observation_turn
+        from terminal_backends.process_registry import begin_terminal_observation_turn, end_terminal_observation_turn
 
         owner = self.session_id or ""
         if durable_completion is not None and not all(

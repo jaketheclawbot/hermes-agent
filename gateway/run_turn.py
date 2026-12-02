@@ -187,7 +187,7 @@ class GatewayTurnMixin(GatewayBackgroundMixin, GatewayTurnPrepareMixin, GatewayT
         terminal_turn_owner = session_key
         terminal_turn_accepted = False
         terminal_observation = None
-        from tools.process_registry import (
+        from terminal_backends.process_registry import (
             begin_terminal_observation_turn,
             end_terminal_observation_turn,
         )
@@ -305,7 +305,7 @@ class GatewayTurnMixin(GatewayBackgroundMixin, GatewayTurnPrepareMixin, GatewayT
             self._clear_session_env(_session_env_tokens)
 
     def _finish_terminal_observation_turn(self, owner: str, accepted: bool, observed_ids=None) -> None:
-        from tools.process_registry import process_registry
+        from terminal_backends.process_registry import process_registry
 
         if accepted:
             process_registry.acknowledge_consumed_terminal_notifications(owner, observed_ids)

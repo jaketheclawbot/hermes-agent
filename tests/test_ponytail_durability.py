@@ -10,7 +10,7 @@ from pathlib import Path
 from contextlib import contextmanager
 from unittest.mock import patch
 
-from tools import process_registry as pr
+import terminal_backends.process_registry as pr
 from agent.subagents import background as ad
 from persistence_assembly import profile_scope
 

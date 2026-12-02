@@ -1430,7 +1430,7 @@ class HermesCLI(CLIBacktrackMixin, CLIInitMixin, CLITuiRuntimeMixin, CLIProcessN
             return
 
         try:
-            from tools.process_registry import process_registry
+            from terminal_backends.process_registry import process_registry
             process_registry.recover_from_checkpoint()
         except Exception:
             logger.warning("CLI process checkpoint recovery failed", exc_info=True)

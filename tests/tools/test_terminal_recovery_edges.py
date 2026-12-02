@@ -6,7 +6,7 @@ import pytest
 
 
 def test_closed_outcome_evidence_still_counts_toward_capacity(monkeypatch, tmp_path):
-    import tools.process_registry as module
+    import terminal_backends.process_registry as module
     monkeypatch.setattr(module, "CHECKPOINT_PATH", tmp_path / "processes.json")
     monkeypatch.setattr(module, "MAX_PENDING_TERMINAL_NOTIFICATIONS", 1)
     registry = module.ProcessRegistry()
@@ -16,7 +16,7 @@ def test_closed_outcome_evidence_still_counts_toward_capacity(monkeypatch, tmp_p
 
 
 def test_pty_checkpoint_failure_kills_spawned_child(monkeypatch, tmp_path):
-    import tools.process_registry as module
+    import terminal_backends.process_registry as module
     registry = module.ProcessRegistry()
     monkeypatch.setattr(module, "CHECKPOINT_PATH", tmp_path / "processes.json")
     monkeypatch.setattr(module, "_find_shell", lambda: "/bin/sh")
@@ -32,7 +32,7 @@ def test_pty_checkpoint_failure_kills_spawned_child(monkeypatch, tmp_path):
 
 
 def test_sandbox_restart_retains_unknown_outcome_without_host_probe(monkeypatch, tmp_path):
-    import tools.process_registry as module
+    import terminal_backends.process_registry as module
     checkpoint = tmp_path / "processes.json"
     monkeypatch.setattr(module, "CHECKPOINT_PATH", checkpoint)
     checkpoint.write_text(json.dumps([{"session_id": "sandbox", "pid": 12345, "pid_scope": "sandbox", "notify_on_complete": True, "session_key": "owner", "watcher_thread_id": "thread"}]))

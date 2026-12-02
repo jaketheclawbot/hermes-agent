@@ -15,7 +15,7 @@ async def test_accepted_delivery_retries_ack_without_reentering_delivery(monkeyp
     registry = _FakeRegistry([session] * 3)
     registry.ensure_terminal_checkpoint = Mock(return_value=True)
     registry.acknowledge_terminal_notification = Mock(side_effect=[False, True])
-    monkeypatch.setattr("tools.process_registry.process_registry", registry)
+    monkeypatch.setattr("terminal_backends.process_registry.process_registry", registry)
     runner = _build_runner(monkeypatch, tmp_path, "all")
     # The real enqueue contract returns None once the accepted lifecycle is
     # deduplicated. Re-enqueueing is not an acknowledgment retry.

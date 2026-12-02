@@ -244,7 +244,7 @@ def test_relay_wire_preserves_ancestor_ids():
 
 
 def test_concurrent_workdirs_isolate_context_file_terminal_and_file_tools(tmp_path, monkeypatch):
-    from tools.environments.local import LocalEnvironment
+    from terminal_backends.local import LocalEnvironment
 
     def _skip_login_snapshot(self):
         # This test exercises per-command cwd routing, not user shell startup.

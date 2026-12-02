@@ -8,7 +8,7 @@ from tests.tools.test_notify_on_complete import _silent_bg_harness
 
 @pytest.mark.parametrize("supported", [False, True])
 def test_notification_contract_is_resolved_before_spawn(monkeypatch, tmp_path, supported):
-    from tools.process_registry import process_registry
+    from terminal_backends.process_registry import process_registry
     import gateway.session_context as context
 
     tt = _silent_bg_harness(monkeypatch, tmp_path)
@@ -36,7 +36,7 @@ def test_notification_contract_is_resolved_before_spawn(monkeypatch, tmp_path, s
 
 @pytest.mark.parametrize("pty", [False, True])
 def test_reader_starts_after_routed_checkpoint(monkeypatch, tmp_path, pty):
-    import tools.process_registry as module
+    import terminal_backends.process_registry as module
     checkpoint = tmp_path / "processes.json"
     monkeypatch.setattr(module, "CHECKPOINT_PATH", checkpoint)
     # Exercise the real pipe/PTY reader and checkpoint ordering without
@@ -67,7 +67,7 @@ def test_reader_starts_after_routed_checkpoint(monkeypatch, tmp_path, pty):
 
 
 def test_cwd_error_releases_notify_reservation(monkeypatch, tmp_path):
-    from tools.process_registry import process_registry
+    from terminal_backends.process_registry import process_registry
     import gateway.session_context as context
     tt = _silent_bg_harness(monkeypatch, tmp_path)
     monkeypatch.setattr(context, "async_delivery_supported", lambda: True)
@@ -81,7 +81,7 @@ def test_cwd_error_releases_notify_reservation(monkeypatch, tmp_path):
 @pytest.mark.parametrize("write_ok", [False, True])
 def test_sandbox_poller_starts_only_after_checkpoint(monkeypatch, tmp_path, write_ok):
     from unittest.mock import Mock
-    import tools.process_registry as module
+    import terminal_backends.process_registry as module
     registry = module.ProcessRegistry()
     monkeypatch.setattr(module, "CHECKPOINT_PATH", tmp_path / "processes.json")
     monkeypatch.setattr(registry, "_env_temp_dir", lambda _: str(tmp_path))

@@ -8,12 +8,12 @@ import pytest
 from cli import HermesCLI
 from hermes_state import SessionDB
 from run_agent import AIAgent
-from tools.process_registry import ProcessRegistry, ProcessSession
+from terminal_backends.process_registry import ProcessRegistry, ProcessSession
 
 
 @pytest.fixture
 def registry(monkeypatch, tmp_path):
-    import tools.process_registry as module
+    import terminal_backends.process_registry as module
     monkeypatch.setattr(module, "CHECKPOINT_PATH", tmp_path / "processes.json")
     registry = ProcessRegistry()
     monkeypatch.setattr(module, "process_registry", registry)
@@ -273,7 +273,7 @@ def test_cli_real_startup_recovery_routes_only_resumed_owner(registry, tmp_path,
     observed(registry, consumed=False)
     observed(registry, "foreign", "foreign-proc", consumed=False)
     fresh = ProcessRegistry()
-    monkeypatch.setattr("tools.process_registry.process_registry", fresh)
+    monkeypatch.setattr("terminal_backends.process_registry.process_registry", fresh)
     agent, db = real_agent(tmp_path)
     cli = shell(agent)
     cli._claim_active_session = lambda _: True
@@ -308,7 +308,7 @@ def test_failed_synthetic_cli_turn_replays_but_not_into_new_session(registry, tm
 
 def test_observation_token_rejects_late_worker_and_unrelated_acceptance(registry):
     from contextvars import copy_context
-    from tools.process_registry import begin_terminal_observation_turn, end_terminal_observation_turn
+    from terminal_backends.process_registry import begin_terminal_observation_turn, end_terminal_observation_turn
     observed(registry, consumed=False)
     observed(registry, sid="old", consumed=True)
     observed(registry, "foreign", "foreign-proc", consumed=False)

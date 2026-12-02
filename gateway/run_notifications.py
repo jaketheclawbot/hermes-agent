@@ -1238,7 +1238,7 @@ class GatewayNotificationsMixin(GatewayUpdateNotificationsMixin, GatewayNotifica
                     evt.get("session_id") or "<unknown>", parent_session_id,
                 )
                 try:
-                    from tools.process_registry import process_registry
+                    from terminal_backends.process_registry import process_registry
                     if not process_registry.mark_terminal_notification_undeliverable(
                         str(evt.get("session_id") or ""), "parent_session_closed"):
                         claim.proceed, claim.early_result = False, False

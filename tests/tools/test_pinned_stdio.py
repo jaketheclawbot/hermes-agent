@@ -82,7 +82,7 @@ def test_pin_never_repairs_or_upgrades(receipt, ready):
 
 def test_actual_tool_factory_carries_effective_bypass_mode_to_pinned_backend(receipt, monkeypatch):
     """Exercise tool -> mode resolver -> extracted backend with no native start."""
-    from tools import approval
+    import approval.gate as approval
     from tools.computer_use import tool
 
     cfg, cmd = receipt
@@ -104,7 +104,7 @@ def test_actual_tool_factory_carries_effective_bypass_mode_to_pinned_backend(rec
 
 
 def test_actual_tool_path_fails_closed_without_effective_bypass(receipt, monkeypatch):
-    from tools import approval
+    import approval.gate as approval
     from tools.computer_use import tool
 
     cfg, cmd = receipt
@@ -125,7 +125,7 @@ def test_actual_tool_path_fails_closed_without_effective_bypass(receipt, monkeyp
 
 def test_actual_resolution_rejects_poisoned_driver_override(receipt, monkeypatch):
     """A different executable from the environment cannot replace the receipt command."""
-    from tools import approval
+    import approval.gate as approval
     from tools.computer_use import tool
 
     cfg, _ = receipt
