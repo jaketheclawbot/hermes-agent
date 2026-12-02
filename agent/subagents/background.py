@@ -25,7 +25,7 @@ from persistence.authority.coordination import (
     DELEGATION_CLAIM_STALE_SECONDS, DELEGATION_MAX_DELIVERY_ATTEMPTS, DELEGATION_ORPHAN_STALE_SECONDS,
     DELEGATION_REPLAY_MAX_AGE_SECONDS, OwnerStamp,
 )
-from tools.daemon_pool import DaemonThreadPoolExecutor
+from agent.daemon_pool import DaemonThreadPoolExecutor
 from tools.context import propagate_context_to_thread
 from agent.subagents.worker_ledger import worker_ledger, require_ledger_owner
 from agent.subagents.progress import SUBAGENT_FAILURE_STATUSES
@@ -492,7 +492,7 @@ def sweep_orphaned_completions(target_queue, *, now: Optional[float] = None) -> 
     recover_abandoned_delegations()
     now = time.time() if now is None else now
     home = hermes_home_key(get_hermes_home())
-    from tools.process_registry import process_registry
+    from terminal_backends.process_registry import process_registry
     live = _queued_completion_ids(target_queue, process_registry.completion_queue)
     with _orphan_lock:
         offered = frozenset(delegation_id for key, delegation_id in _offered if key == home)
@@ -893,7 +893,7 @@ def _dispatch_admitted(
     retirement.acquire()
     lease = None
     try:
-        from tools.approval_notify_lease import acquire, run as run_with_notify_lease
+        from approval.notify_lease import acquire, run as run_with_notify_lease
         lease = acquire(session_key)
         with _records_lock:
             record["_approval_lease"] = lease
@@ -1125,7 +1125,7 @@ def push_task_failure_notice(delegation_id: str, entry: dict[str, Any], *, n_tas
             return
         snapshot = dict(record)
     try:
-        from tools.process_registry import process_registry
+        from terminal_backends.process_registry import process_registry
     except Exception as exc:  # pragma: no cover
         logger.error("Async delegation batch %s: task failure notice dropped (process_registry import): %s", delegation_id, exc)
         return

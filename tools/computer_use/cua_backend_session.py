@@ -213,7 +213,7 @@ class _CuaDriverSession:
         from mcp import ClientSession, StdioServerParameters
         from mcp.client.stdio import stdio_client
         from tools.computer_use import cua_backend as _cb
-        from tools.environments.local import _sanitize_subprocess_env
+        from terminal_backends.local import _sanitize_subprocess_env
 
         self._shutdown_event = asyncio.Event()  # built on the loop's own thread
         _t0 = _time.monotonic()
@@ -467,7 +467,7 @@ class _CuaDriverSession:
         multi-megabyte base64 blob that congests the socket; ``_cli_result`` reads it back."""
         import tempfile as _tempfile
         from tools.computer_use import cua_backend as _cb
-        from tools.environments.local import _sanitize_subprocess_env
+        from terminal_backends.local import _sanitize_subprocess_env
 
         if _cb._computer_use_cfg().get("pinned_stdio_transport"):
             raise RuntimeError("Pinned stdio transport cannot fall back to an unrelated machine-wide daemon")

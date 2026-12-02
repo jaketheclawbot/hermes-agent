@@ -130,7 +130,7 @@ class TestFileToolsReadTheRecord:
 
     def test_two_sessions_resolve_into_their_own_recorded_cwds(self, tmp_path, monkeypatch):
         import tools.file_tools as ft
-        import tools.file_tools_paths as ftp
+        import terminal_backends.workspace_paths as ftp
 
         wt_a = tmp_path / "wt_a"
         wt_b = tmp_path / "wt_b"
@@ -153,7 +153,7 @@ class TestFileToolsReadTheRecord:
         """The leak-A scenario, solved structurally: the shared env's cwd is
         never consulted for path resolution — only the session's own record."""
         import tools.file_tools as ft
-        import tools.file_tools_paths as ftp
+        import terminal_backends.workspace_paths as ftp
 
         wt_a = tmp_path / "wt_a"
         wt_b = tmp_path / "wt_b"
