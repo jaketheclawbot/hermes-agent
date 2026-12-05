@@ -48,6 +48,7 @@ def summarize_cron_failure_for_delivery(job: dict, error: str | None) -> str:
     if len(cleaned) > 180:
         cleaned = cleaned[:177].rstrip() + "..."
     message = generic_failure_notice(job_name, job_id, cleaned)
+    skew_guidance = None
 
     # Import failures may come from a gateway whose checkout changed underneath it. Keep the raw
     # symbol in the notice and append the restart cause only when the existing probe proves skew.
@@ -60,12 +61,12 @@ def summarize_cron_failure_for_delivery(job: dict, error: str | None) -> str:
             skew = None
         if skew is not None:
             boot_rev, disk_rev = skew
-            message += (
-                f" Likely cause: the gateway is running stale code (booted "
+            skew_guidance = (
+                f"Likely cause: the gateway is running stale code (booted "
                 f"on {boot_rev}, disk is at {disk_rev}) — run "
                 "`hermes gateway restart` to fix it."
             )
-    return report(message)
+    return report(message, guidance=skew_guidance)
 
 
 def cron_output_dir_display(job_id: str) -> str:
