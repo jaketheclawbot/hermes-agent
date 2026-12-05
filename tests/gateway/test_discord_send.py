@@ -48,6 +48,14 @@ _ensure_discord_mock()
 from plugins.platforms.discord.adapter import DiscordAdapter
 
 
+@pytest.fixture(autouse=True)
+def _discord_test_constructors(monkeypatch):
+    import discord
+
+    monkeypatch.setattr(discord, "ForumChannel", type("ForumChannel", (), {}))
+    monkeypatch.setattr(discord, "MessageReference", MagicMock())
+
+
 @pytest.mark.asyncio
 async def test_send_rejects_whitespace_and_records_failed_final_reply(
     caplog, monkeypatch, tmp_path

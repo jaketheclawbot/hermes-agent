@@ -115,6 +115,9 @@ def _stub_discord_permissions(monkeypatch):
             self.value = value
 
     monkeypatch.setattr(discord, "Permissions", _Perm)
+    monkeypatch.setattr(discord, "Thread", type("Thread", (), {}))
+    monkeypatch.setattr(discord, "DMChannel", type("DMChannel", (), {}))
+    monkeypatch.setattr(discord.app_commands, "Command", SimpleNamespace, raising=False)
 
 
 @pytest.fixture
