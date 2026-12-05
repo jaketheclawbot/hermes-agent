@@ -39,7 +39,7 @@ _HANDOFF_ECHO_RETRY_HINT = (
 # Ephemeral retry scaffolding rows popped before the final answer becomes durable.
 _EPHEMERAL_SCAFFOLDING_FLAGS = (
     "_thinking_prefill", "_empty_recovery_synthetic", "_empty_terminal_sentinel",
-    "_dropped_toolcall_nudge",
+    "_dropped_toolcall_nudge", "_pre_stop_completion_scaffold",
 )
 
 
@@ -174,6 +174,27 @@ def _absorb_continuation_fragments(final_response: Any, parts: Any, messages: An
             frag.pop("_length_continuation_fragment", None)
             frag.pop("_length_continuation_nudge", None)
     return _join_truncated_parts([*parts, (final_response, False)]), True
+
+
+def _continue_after_stop_gates(
+    agent: Any, messages: Any, final_msg: Any, final_response: Any, stop_gate_continue: bool,
+    api_call_count: Any,
+) -> bool:
+    """Apply the ordinary stop gates before consulting the trusted completion seam."""
+    if stop_gate_continue:
+        return True
+    from agent.pre_stop_completion import continue_before_stop
+    return continue_before_stop(
+        agent, messages, final_msg, final_response,
+        turn_id=getattr(agent, "_current_turn_id", "") or "",
+        api_call_count=api_call_count,
+    )
+
+
+def _apply_transformed_final(final_msg: Any, final_response: Any, transformed: bool, promoted: Any) -> None:
+    if not transformed:
+        return
+    final_msg["api_content" if promoted else "content"] = final_response
 
 
 def finish_text_response(
@@ -419,7 +440,11 @@ def finish_text_response(
     )
     _pending_verification_response = _sg.pending_verification_response
     _pending_verification_response_previewed = _sg.pending_verification_response_previewed
-    if _sg.continue_turn:
+    # Last reversible completion seam: a trusted scoped plugin may keep this SAME
+    # conversation/tool loop running. The proposed answer remains ephemeral and cannot be
+    # transformed, persisted, streamed as a held final, delivered, or finalized.
+    if _continue_after_stop_gates(
+            agent, messages, final_msg, final_response, _sg.continue_turn, api_call_count):
         final_response = None
         return _verdict("continue")
 
@@ -433,11 +458,7 @@ def finish_text_response(
         final_response, _transformed, _ = apply_llm_output_transform(
             agent, final_response, turn_id=getattr(agent, "_current_turn_id", "") or "", logger=logger,
         )
-    if _transformed:
-        if _promoted:
-            final_msg["api_content"] = final_response
-        else:
-            final_msg["content"] = final_response
+    _apply_transformed_final(final_msg, final_response, _transformed, _promoted)
     publish_held_final_row(agent, final_msg, final_response, _joined)
 
     append_message(messages, final_msg)
