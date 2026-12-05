@@ -49,6 +49,7 @@ _HOOK_TIMEOUT_BOUNDED_HOOKS: set[str] = {
     "pre_command",
     # Fires inside the compression commit window (lease held): a hung plugin must not wedge the session.
     "post_compaction",
+    "pre_stop_completion",
 }
 # Hooks whose calls are told apart by another payload field: one session's commands are one
 # sequence, so a still-running callback skips that session's next command, not another session's.
@@ -291,6 +292,16 @@ class PluginDispatchMixin:
         if hook_name != "gateway_platform_event":
             kwargs.setdefault("telemetry_schema_version", OBSERVER_SCHEMA_VERSION)
         return self._run_hook_callbacks(hook_name, self._hooks.get(hook_name, []), kwargs)
+
+    def invoke_trusted_hook(self, hook_name: str, **kwargs: Any) -> list[Any]:
+        """Invoke only callbacks registered with ``trusted=True`` for this exact hook."""
+        from agent.safe_worker_policy import safe_worker_enabled
+
+        if safe_worker_enabled():
+            return []
+        kwargs.setdefault("telemetry_schema_version", OBSERVER_SCHEMA_VERSION)
+        return self._run_hook_callbacks(
+            hook_name, self._trusted_hooks.get(hook_name, []), kwargs)
 
     def _run_hook_callbacks(self, hook_name: str, callbacks: Any, kwargs: dict[str, Any],
                             failed: Optional[list] = None) -> list[Any]:
@@ -564,13 +575,33 @@ class PluginDispatchMixin:
             return False
         return bool(self._hooks.get(hook_name))
 
-    def track_hook(self, context: Any, hook_name: str, callback: Callable, *, hold_stream: bool = False):
+    def track_hook(
+        self, context: Any, hook_name: str, callback: Callable, *,
+        hold_stream: bool = False, trusted: bool = False,
+    ):
         """Register ``callback`` for ``hook_name`` on behalf of ``context`` (unknown names warn but are
         still stored). ``hold_stream=True`` on ``transform_llm_output`` declares the rewrite must reach
         the user first, so this profile's replies are not streamed (:meth:`holds_stream`)."""
         from hermes_cli.plugins import VALID_HOOKS
 
+        if trusted and hook_name != "pre_stop_completion":
+            raise ValueError("trusted hook registration is supported only for pre_stop_completion")
+        if hook_name == "pre_stop_completion" and not trusted:
+            raise ValueError("pre_stop_completion requires trusted=True")
         handle = context._track_callback("hook", hook_name, callback, self._hooks, VALID_HOOKS)
+        if trusted:
+            original_release = handle.release
+
+            def release_trusted() -> None:
+                self._remove_callback(self._trusted_hooks, hook_name, callback)
+                original_release()
+
+            handle.release = release_trusted
+            handle.publish = lambda: self._trusted_hooks.setdefault(hook_name, []).append(callback)
+            if context._stages_load_publication:
+                context._staged.append(handle)
+            elif handle.active:
+                handle.publish()
         if hold_stream and hook_name != STREAM_HOLDING_HOOK:
             logger.warning("Plugin '%s' set hold_stream on '%s'; only %s rewrites the reply, ignored",
                            context.manifest.name, hook_name, STREAM_HOLDING_HOOK)

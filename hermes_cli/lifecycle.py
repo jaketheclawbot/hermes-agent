@@ -37,6 +37,17 @@ def invoke_hook(hook_name: str, **kwargs: Any) -> list[Any]:
     return _plugin_hooks(hook_name, **kwargs)
 
 
+def invoke_trusted_hook(hook_name: str, **kwargs: Any) -> list[Any]:
+    """Invoke an explicitly trusted, behavior-changing Python plugin hook."""
+    from agent.safe_worker_policy import safe_worker_enabled
+
+    if safe_worker_enabled():
+        return []
+    from hermes_cli import plugins
+
+    return plugins.invoke_trusted_hook(hook_name, **kwargs)
+
+
 async def ainvoke_hook(hook_name: str, **kwargs: Any) -> list[Any]:
     """:func:`invoke_hook` for callers on an event loop: same observers-then-plugins
     composition, with ``async def`` plugin callbacks awaited on that loop."""

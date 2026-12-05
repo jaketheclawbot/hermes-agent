@@ -115,6 +115,11 @@ VALID_HOOKS: set[str] = {
     "pre_tool_call", "post_tool_call", "transform_terminal_output", "transform_tool_result",
     # transform_llm_output: return a replacement string (first non-None wins) or None.
     "transform_llm_output", "pre_llm_call", "post_llm_call",
+    # pre_stop_completion: trusted Python plugins only, after a complete text proposal but
+    # before transform/persistence/delivery/finalization. Return
+    # {"action": "continue", "message": <bounded synthetic user nudge>} to keep the
+    # same turn/session/tool surface running. Registration requires trusted=True.
+    "pre_stop_completion",
     # Streaming observers (agent.plugin_stream_hooks), off the token path; payloads are immutable
     # normalized text/lifecycle and cannot transform the stream.
     "on_stream_start", "on_stream_delta", "on_stream_end", "on_interim_message",
@@ -220,7 +225,9 @@ VALID_HOOKS: set[str] = {
 
 # Hooks whose directive the shell-hook response parser has no channel for. VALID_HOOKS doubles as
 # the shell-hook allow-list, so these are refused loudly instead of having output silently ignored.
-SHELL_UNSUPPORTED_HOOKS: set[str] = {"transform_api_error_classification"}
+SHELL_UNSUPPORTED_HOOKS: set[str] = {
+    "transform_api_error_classification", "pre_stop_completion",
+}
 
 _env_enabled = env_var_enabled  # imported by plugins/memory
 
@@ -311,6 +318,7 @@ class PluginManager(PluginLoaderMixin, PluginDispatchMixin, PluginLedgerMixin):
         # (matcher, callback, plugin_name), platform handler factories (lowercase platform -> list).
         self._plugins: dict[str, LoadedPlugin] = {}
         self._hooks: dict[str, list[Callable]] = {}
+        self._trusted_hooks: dict[str, list[Callable]] = {}
         # Fallback hooks registered by a memory provider before general discovery.
         self._memory_hook_registrations: dict[tuple[str, str], list[PluginRegistration]] = {}
         self._middleware: dict[str, list[Callable]] = {}
@@ -1150,6 +1158,11 @@ def invoke_hook(hook_name: str, **kwargs: Any) -> list[Any]:
     callbacks registered by user plugins (tracking #64178).
     """
     return _delivery_manager().invoke_hook(hook_name, **kwargs)
+
+
+def invoke_trusted_hook(hook_name: str, **kwargs: Any) -> list[Any]:
+    """Invoke callbacks that explicitly registered this hook as trusted."""
+    return _delivery_manager().invoke_trusted_hook(hook_name, **kwargs)
 
 
 async def ainvoke_hook(hook_name: str, **kwargs: Any) -> list[Any]:

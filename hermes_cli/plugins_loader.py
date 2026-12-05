@@ -667,6 +667,7 @@ class PluginLoaderMixin:
         module_name = self._policy_module_name(manifest)
         self._track_tool_override_policy(manifest, module_name)
         ctx = PluginContext(manifest, self)
+        ctx._stages_load_publication = True
         in_host = self._runs_in_plugin_host(manifest)
 
         def _import_and_register() -> bool:

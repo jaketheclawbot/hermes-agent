@@ -46,6 +46,7 @@ class PluginContext(PluginCapabilityCtxMixin, PluginIdleTaskCtxMixin):
         # still be running register(), and nothing it registers from then on may reach a registry.
         self._load_abandoned = False
         self._staged: list[PluginRegistration] = []  # this load's staged registrations, published if it succeeds
+        self._stages_load_publication = False
 
     def _abandon_load(self) -> None:
         """Mark this load as timed out; every later ``register_*``/``subscribe``/``on_unload`` is ignored."""
@@ -221,6 +222,18 @@ class PluginContext(PluginCapabilityCtxMixin, PluginIdleTaskCtxMixin):
         """The cron run executing now (``cron.execution_identity.CronExecution``), else ``None``."""
         from cron.execution_identity import current_cron_execution
         return current_cron_execution()
+
+    def compression_lineage(self, session_id: str) -> tuple[str, ...]:
+        """Return the runtime-validated compression lineage containing ``session_id``.
+
+        This is a read-only native-store query. Forks, delegates, reset children and tool
+        sessions are not treated as compression continuations; an unknown id returns ``()``.
+        """
+        if not isinstance(session_id, str) or not session_id:
+            return ()
+        from persistence_assembly import open_persistence_reader, profile_scope
+        with open_persistence_reader(profile_scope().profile_dir) as store:
+            return tuple(str(value) for value in store.lineage.lineage(session_id))
 
     def cron_delivery_platforms(self, job_id: Optional[str] = None) -> Optional[tuple[str, ...]]:
         """The platforms cron delivers a job's output to, lower-cased, in order
@@ -805,9 +818,17 @@ class PluginContext(PluginCapabilityCtxMixin, PluginIdleTaskCtxMixin):
                 _facade().logger.warning("Plugin '%s' locale file %s skipped: %s", self.manifest.name, file, exc)
         return handles
 
-    def register_hook(self, hook_name: str, callback: Callable, *, hold_stream: bool = False) -> PluginRegistration:
-        """Register a lifecycle hook callback (``PluginDispatchMixin.track_hook``)."""
-        return self._manager.track_hook(self, hook_name, callback, hold_stream=hold_stream)
+    def register_hook(
+        self, hook_name: str, callback: Callable, *, hold_stream: bool = False,
+        trusted: bool = False,
+    ) -> PluginRegistration:
+        """Register a lifecycle hook callback (``PluginDispatchMixin.track_hook``).
+
+        ``trusted=True`` is accepted only for the pre-stop completion decision hook. It is an
+        explicit opt-in to a behavior-changing host seam and is unavailable to shell hooks.
+        """
+        return self._manager.track_hook(
+            self, hook_name, callback, hold_stream=hold_stream, trusted=trusted)
 
     def register_middleware(self, kind: str, callback: Callable) -> PluginRegistration:
         """Register behavior-changing middleware (request kinds rewrite the payload, execution kinds
@@ -944,4 +965,3 @@ class PluginContext(PluginCapabilityCtxMixin, PluginIdleTaskCtxMixin):
 
 # Every mutating entry point plugins reach through ``ctx`` during register(), mixins included.
 ignore_registrars_after_abandoned_load(PluginContext)
-
