@@ -1,20 +1,16 @@
 import assert from 'node:assert/strict'
 import { writeSync } from 'node:fs'
-import { join } from 'node:path'
 
-import { app } from 'electron'
 
 import { httpStatusError } from '../api-transport'
 import type { NativeTokenSet } from '../native-oauth'
 import { createPortalSession } from '../portal-session'
 
 // Upstream replaced partition-cookie login with system-browser PKCE. Exercise
-// the real loopback callback in Electron, using synthetic token exchange only.
-app.setPath('userData', join(process.argv[2], 'user-data'))
-app.on('window-all-closed', () => {})
+// the real loopback callback in Node, using synthetic token exchange only.
+// The production portal module no longer imports Electron or uses a cookie jar.
 
 async function run() {
-  await app.whenReady()
   let stored: NativeTokenSet | null = null
   let now = 1_000
   let refreshes = 0
@@ -82,7 +78,7 @@ async function run() {
   writeSync(1, 'PORTAL_SESSION_LIVE_OK\n')
 }
 
-void run().then(() => app.exit(0), error => {
+void run().catch(error => {
   console.error(error)
-  app.exit(1)
+  process.exitCode = 1
 })
