@@ -19,7 +19,12 @@ test('real portal PKCE callback, single-flight refresh and rejected credentials'
       outfile: bundle, bundle: true, platform: 'node', format: 'cjs'
     })
     const { stdout } = await promisify(execFile)(process.execPath, [bundle], {
-      env: { PATH: process.env.PATH, HERMES_HOME: join(root, '.hermes'), XDG_CONFIG_HOME: join(root, 'config') },
+      env: {
+        PATH: process.env.PATH,
+        // Preserve the launcher's private libc++ route on older macOS hosts.
+        DYLD_LIBRARY_PATH: process.env.DYLD_LIBRARY_PATH,
+        HERMES_HOME: join(root, '.hermes'), XDG_CONFIG_HOME: join(root, 'config')
+      },
       timeout: 120_000,
       killSignal: 'SIGKILL'
     })
