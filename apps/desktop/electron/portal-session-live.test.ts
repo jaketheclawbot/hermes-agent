@@ -28,7 +28,7 @@ const displayPrefix = (() => {
 })()
 
 test.skipIf(displayPrefix === null)(
-  'real portal windows handle both providers, transitions and expired/rejected access',
+  'real portal PKCE callback, single-flight refresh and rejected credentials',
   async () => {
     const root = await mkdtemp(join(tmpdir(), 'hermes-portal-session-'))
 
