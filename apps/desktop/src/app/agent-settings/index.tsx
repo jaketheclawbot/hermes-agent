@@ -32,7 +32,6 @@ import { agentPageHref, type AgentPageRoute, agentSettingsPage } from './agent-p
 import { AgentCollectionPage } from './collection-page'
 import { useAgentSettingsCopy } from './copy'
 import type { AgentRouteOwner } from './data'
-import { AgentHistory } from './history'
 import { LeaveInstructionsDialog } from './instructions-dialog'
 import {
   clearPendingInstructionsNavigation,
@@ -49,9 +48,7 @@ import {
   AskBeforeActingSheet,
   ConversationStyleSheet,
   ModelSheet,
-  NameColorSheet,
-  RoutinesSheet,
-  VoiceSheet
+  NameColorSheet
 } from './overview-sheets'
 import type { EditorCopy } from './settings-copy'
 import { useAgentSettingsEditorCopy } from './settings-copy'
@@ -290,7 +287,7 @@ function AgentSettingsContent({
     const target = leaveTarget
     setLeaveTarget(null)
     setInstructionsDirtyUrl(null)
-    void navigate(target ?? agentPageHref(owner, { kind: 'overview', choice: null, routineSheet: false }))
+    void navigate(target ?? agentPageHref(owner, { kind: 'overview', choice: null }))
   }
 
   const { connectionId } = owner
@@ -320,9 +317,7 @@ function AgentSettingsContent({
     { label: t.simplifiedAgents.agents, onClick: () => go(PROFILES_ROUTE) },
     {
       label: agentName,
-      onClick: subpage
-        ? () => go(agentPageHref(owner, { kind: 'overview', choice: null, routineSheet: false }))
-        : undefined
+      onClick: subpage ? () => go(agentPageHref(owner, { kind: 'overview', choice: null })) : undefined
     },
     ...(subpage ? [{ label: subpage.label }] : [])
   ]
@@ -332,7 +327,12 @@ function AgentSettingsContent({
     return <Navigate replace to={agentConnectorsHref(owner)} />
   }
 
-  const closeSheet = () => navigate(agentPageHref(owner, { kind: 'overview', choice: null, routineSheet: false }))
+  // An agent's routines and connected apps have their own pages; an old section link goes there.
+  if (route.kind === 'routines' || route.kind === 'connections') {
+    return <Navigate replace to={agentPageHref(owner, route)} />
+  }
+
+  const closeSheet = () => navigate(agentPageHref(owner, { kind: 'overview', choice: null }))
 
   return (
     <Panel contentClassName="agent-management page-stage" hideClose onClose={props.onClose}>
@@ -344,12 +344,10 @@ function AgentSettingsContent({
               <NameColorSheet onClose={closeSheet} onRenamed={props.onProfileRenamed} owner={owner} profile={profile} />
             )}
             {route.choice === 'style' && <ConversationStyleSheet onClose={closeSheet} owner={owner} />}
-            {route.choice === 'voice' && <VoiceSheet onClose={closeSheet} owner={owner} />}
             {route.choice === 'model' && (
               <ModelSheet onClose={closeSheet} onMainModelChanged={props.onMainModelChanged} owner={owner} />
             )}
             {route.choice === 'approvals' && <AskBeforeActingSheet onClose={closeSheet} owner={owner} />}
-            {route.routineSheet && <RoutinesSheet onClose={closeSheet} owner={owner} />}
           </>
         ) : (
           <>
@@ -359,9 +357,6 @@ function AgentSettingsContent({
               description={subpage?.description}
               title={subpage?.label ?? agentName}
             />
-            {route.kind === 'chats' && (
-              <AgentHistory key={JSON.stringify(owner)} onClose={props.onClose} owner={owner} />
-            )}
             {route.kind === 'instructions' && (
               <section className="agent-instructions-page">
                 <AgentInstructionsSettings owner={owner} />
@@ -395,12 +390,8 @@ function subpageLabel(
   sectionLabels: AgentSettingsLabels,
   editorCopy: EditorCopy
 ): { label: string; description?: string } | null {
-  if (route.kind === 'overview') {
+  if (route.kind === 'overview' || route.kind === 'routines' || route.kind === 'connections') {
     return null
-  }
-
-  if (route.kind === 'chats') {
-    return { description: copy.chatsPageDescription, label: copy.chats }
   }
 
   if (route.kind === 'instructions') {
@@ -410,8 +401,7 @@ function subpageLabel(
   if (route.kind === 'collection') {
     return {
       actions: { description: copy.actionsDescription, label: copy.actions },
-      addons: { description: copy.addonsDescription, label: copy.addons },
-      apps: { description: copy.appsPageDescription, label: copy.connectedApps },
+      plugins: { description: copy.pluginsDescription, label: copy.plugins },
       browser: { description: copy.browserPageDescription, label: copy.websiteLogins },
       memory: { description: copy.memoryPageDescription, label: copy.memory },
       skills: { description: copy.skillsDescription, label: copy.skills }
