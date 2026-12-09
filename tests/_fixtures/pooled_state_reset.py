@@ -410,8 +410,21 @@ def _reset_completion_queue() -> None:
     """
     pr = sys.modules.get("terminal_backends.process_registry")
     registry = getattr(pr, "process_registry", None) if pr is not None else None
+    producer = sys.modules.get("tools.completion_queue")
+    shared = getattr(producer, "completion_queue", None)
+    if shared is None:
+        shared = getattr(registry, "completion_queue", None)
+    if shared is None:
+        return
+    # Delegation producers use tools.completion_queue directly. Replacing only
+    # the registry's queue disconnects its consumer in a pooled pytest process.
     if registry is not None:
-        registry.completion_queue = queue.Queue()
+        registry.completion_queue = shared
+    while True:
+        try:
+            shared.get_nowait()
+        except queue.Empty:
+            return
 
 
 def _reset_update_attempt() -> None:

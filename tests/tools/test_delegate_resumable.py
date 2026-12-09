@@ -60,6 +60,26 @@ class _FailingModel(_ScriptedModel):
         return child
 
 
+def test_pooled_file_reset_keeps_shared_completion_delivery():
+    """The per-file reset must not detach delegation producers from their consumer."""
+    from agent.subagents.spawn import delegate_task
+    from terminal_backends.process_registry import process_registry
+    from tests._fixtures.pooled_state_reset import _reset_completion_queue
+    from tools.completion_queue import completion_queue
+
+    completion_queue.put({"type": "stale-fixture"})
+    _reset_completion_queue()
+    assert process_registry.completion_queue is completion_queue
+    assert completion_queue.empty()
+    model = _FailingModel(resets_at=time.time() + 3600)
+    parent = _parent()
+    with patch("run_agent.AIAgent", side_effect=model):
+        out = json.loads(delegate_task(tasks=[{"goal": "write the parser"}],
+                                       background=True, parent_agent=parent))
+        done = _completion(out["delegation_id"])
+    assert done["delegation_id"] == out["delegation_id"]
+
+
 def test_a_limit_stopped_child_is_continued_after_a_restart_on_its_own_transcript():
     from agent.subagents.spawn import delegate_task
 
