@@ -12,7 +12,7 @@ from agent.runtime_cwd import resolve_context_cwd
 from gateway.config import ChannelOverride, GatewayConfig, Platform, PlatformConfig
 from gateway.run import GatewayRunner, _get_channel_override
 from gateway.session import SessionContext, SessionSource
-from tools.file_tools import read_file_tool
+from tools.builtin.files.tool import read_file_tool
 from tools.terminal_tool import terminal_tool
 
 
