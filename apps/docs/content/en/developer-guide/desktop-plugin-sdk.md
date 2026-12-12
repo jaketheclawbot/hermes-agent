@@ -1464,15 +1464,26 @@ host.state.awaitingResponse // ReadableAtom<boolean>  true until the first assis
 host.state.busy             // ReadableAtom<boolean>  focused chat is working after a send
 host.state.busyBySession    // ReadableAtom<Record<string, boolean>>  runtime id → mid-turn
 host.state.focusedSessionId // ReadableAtom<string | null>  (runtime id of the FOCUSED session — tile-aware; prefer for session.* RPC)
-host.state.focusedSessionProfile // ReadableAtom<string>  (owner profile of the focused chat — prefer over `profile` for per-bot/profile readouts)
+host.state.focusedSessionProfile // ReadableAtom<string>  (owner profile of the focused chat — same value as `profile`)
 host.state.focusedStoredSessionId // ReadableAtom<string | null>  (durable id — navigation / session-list matching)
 host.state.focusedUsage     // ReadableAtom<UsageStats | null>  (live streamed usage of the focused session, no RPC needed)
 host.state.cwd              // ReadableAtom<string>
 host.state.gateway          // ReadableAtom<string>  socket state ('idle' | 'connecting' | 'open' | …)
 host.state.model            // ReadableAtom<string>
-host.state.profile          // ReadableAtom<string>
+host.state.profile          // ReadableAtom<string>  the agent the plugin is used for (see below)
+host.state.gatewayProfile   // ReadableAtom<string>  the agent the window's gateway socket is homed on
 host.state.viewport         // ReadableAtom<{ width, height, narrow }>
 ```
+
+`profile` names the agent the plugin is being used for: the owner of the focused
+chat, or a draft's agent, else the window's own agent. It follows focus live, and
+`ctx.rest` / `ctx.socket` go to that same agent's backend. It is not the socket's
+home. One backend serves every agent, so opening another agent's chat leaves the
+socket where it was. A plugin that fences work to the socket reads
+`gatewayProfile` with `connectionId` and `gateway`. Your plugin's desktop half is
+app-level, so the app runs one copy of it whichever agent is on screen. When an
+agent has a different version installed, the Plugins page says so and offers
+"Use vX in the app".
 
 `viewport.narrow` is true below the 640px sidebar dock point, in both shells. The redesign
 turns its own sidebar and page panels into sheets below 1024px; that is shell chrome, not
@@ -2352,8 +2363,9 @@ is never overwritten.
 #### Developing a unified package
 
 The app loads the **copy** in `desktop-plugins/<id>/`, not your package. An
-installed package (catalog, Git URL, `file://` path) is refreshed only when its
-source `plugin.js` is newer than the copy and something asks — **Rescan** in
+installed package (catalog, Git URL, `file://` path) is refreshed only when any
+file of its desktop half differs from the copy, or its `plugin.yaml` version
+changed, and something asks — **Rescan** in
 **Capabilities → Plugins**, an install/update through the app, or a restart —
 so editing `~/.hermes/plugins/<id>/desktop/plugin.js` in place does nothing
 on screen until then. Develop from a checkout linked into `plugins/` instead:
@@ -2365,7 +2377,8 @@ ln -s ~/src/my-plugin ~/.hermes/plugins/my-plugin
 A linked package's copy is marked `"linked": true`. The app watches the
 checkout's `desktop/plugin.js`; every save re-syncs the copy (by content, not
 mtime, so `git stash pop` counts) and hot-reloads the plugin. Catalog and Git
-installs keep the mtime rule.
+installs compare the whole half the same way whenever a pass runs; only the
+live file watch stays linked-only.
 
 `hermes plugins doctor <path-or-id>` warns when the copy differs from your
 source and names the copy it found:
