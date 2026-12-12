@@ -47,11 +47,13 @@ def isolated_registry(tmp_path, monkeypatch):
 
 
 def _runner(adapter, *, origins=None):
-    original_handle = adapter.handle_message
-    async def accepted_handle(event):
-        await original_handle(event)
-        event._terminal_turn_accepted = True
-    adapter.handle_message = AsyncMock(side_effect=accepted_handle)
+    if not getattr(adapter, "_terminal_acceptance_wrapped", False):
+        original_handle = adapter.handle_message
+        async def accepted_handle(event):
+            await original_handle(event)
+            event._terminal_turn_accepted = True
+        adapter.handle_message = AsyncMock(side_effect=accepted_handle)
+        adapter._terminal_acceptance_wrapped = True
     runner = object.__new__(GatewayRunner)
     runner._running = True
     runner.adapters = {Platform.TELEGRAM: adapter}
