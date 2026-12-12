@@ -64,11 +64,11 @@ def test_pooled_file_reset_keeps_shared_completion_delivery():
     """The per-file reset must not detach delegation producers from their consumer."""
     from agent.subagents.spawn import delegate_task
     from terminal_backends.process_registry import process_registry
-    from tests._fixtures.pooled_state_reset import _reset_completion_queue
+    from tests._fixtures.pooled_state_reset import _reset_process_registry
     from tools.completion_queue import completion_queue
 
     completion_queue.put({"type": "stale-fixture"})
-    _reset_completion_queue()
+    _reset_process_registry()
     assert process_registry.completion_queue is completion_queue
     assert completion_queue.empty()
     model = _FailingModel(resets_at=time.time() + 3600)

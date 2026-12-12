@@ -202,7 +202,8 @@ def spawn_background_process(
     # A fast child can exit as soon as its reader begins, so stamping after
     # ``_spawn`` loses the only terminal notification.
     async_supported = async_delivery_supported()
-    spawn_notify = bool(notify_on_complete) and async_supported
+    from tools.process_registry_wait_policy import finite_turn_delivers_completions
+    spawn_notify = bool(notify_on_complete) and (async_supported or finite_turn_delivers_completions())
     notification_origin = {}
     if spawn_notify:
         notification_origin = {
@@ -255,7 +256,7 @@ def spawn_background_process(
             result_data["hint"] = (existing + "\n\n" + _HOMEBREW_CI_POLLER_HINT if existing
                                    else _HOMEBREW_CI_POLLER_HINT)
 
-        if (notify_on_complete or watch_patterns) and not async_supported:
+        if notify_on_complete or watch_patterns:
             notify_on_complete, watch_patterns = _apply_async_support(
                 proc_session, result_data, notify_on_complete, watch_patterns)
         watch_patterns, conflict_note = _resolve_notification_flag_conflict(
