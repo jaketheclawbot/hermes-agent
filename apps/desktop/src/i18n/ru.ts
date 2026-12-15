@@ -137,8 +137,6 @@ export const ruOverrides = {
   },
   boot: ruBoot.boot,
   notifications: {
-    sharedProfileWarning:
-      'Другая установка Hermes использует этот профиль. Обе установки используют общие настройки и данные, поэтому изменения могут конфликтовать. Можно продолжить работу или закрыть другую установку перед внесением изменений.',
     region: 'Уведомления',
     hide: 'Скрыть',
     show: 'Показать',
@@ -200,6 +198,7 @@ export const ruOverrides = {
       autoFallback: (engine, vendor, next) => `${engine} не запустился с вашим аккаунтом ${vendor}, поэтому Auto использует для этого звонка ${next}.`,
       authFallbackQuota: (engine, account, vendor) => `Голосовой лимит ${account} исчерпан, поэтому этот звонок ${engine} идёт через ваш API-ключ ${vendor} (поминутная оплата).`,
       authFallbackRefused: (engine, account, vendor) => `План ${account} отклонил ${engine}, поэтому этот звонок идёт через ваш API-ключ ${vendor} (поминутная оплата).`,
+      authFallbackToNous: (engine, account, vendor, fromKey) => (fromKey ? `API-ключ ${vendor} не смог принять этот звонок ${engine}, поэтому он идёт за счёт ваших кредитов Nous (посекундная оплата).` : `План ${account} не смог принять этот звонок ${engine}, поэтому он идёт за счёт ваших кредитов Nous (посекундная оплата).`),
       subscriptionRefused: (engine, account, vendor, hasKey) => hasKey ? `${engine} не запустился по плану ${account}: голосовой лимит исчерпан или голос не входит в план. Переключите ${engine} на API-ключ ${vendor}, чтобы продолжить.` : `${engine} не запустился по плану ${account}: голосовой лимит исчерпан или голос не входит в план. Добавьте API-ключ ${vendor}, чтобы продолжить.`,
       useApiKey: vendor => `Использовать API-ключ ${vendor}`,
       microphoneAccessDenied: 'Доступ к микрофону запрещён.',
@@ -232,12 +231,22 @@ export const ruOverrides = {
       speechFailed: p => `Не удаётся озвучить ответы: ошибка ${p}. Ответы остаются в чате; проверьте Настройки > Голос.`,
       speechKeyRejected: p => `Не удаётся озвучить ответы: ${p} отклонил ключ. Исправьте в Настройки > Голос.`,
       speechProviderUnknown: 'голосовой провайдер',
+      speechUnavailable: 'Не удаётся озвучивать ответы: для этого агента не настроен голос. Ответы остаются в чате.',
       recordingFailed: 'Не удалось записать голос',
       sayStopToEnd: phrase => `Скажите «${phrase}», чтобы закончить голосовой чат.`,
       transcriptionFailed: 'Не удалось расшифровать речь',
       transcriptionUnavailable: 'Расшифровка речи пока недоступна.',
       tryRecordingAgain: 'Попробуйте записать ещё раз.',
-      unavailable: 'Голос недоступен'
+      unavailable: 'Голос недоступен',
+      liveEnded: 'Сеанс живого голоса завершён',
+      liveEndedConnectionLost: 'Сеанс живого голоса потерял соединение.',
+      liveEndedClosed: 'Сервис закрыл сеанс живого голоса.',
+      liveEndedSessionLimit: 'Живой голосовой звонок достиг 10-минутного лимита сервиса.',
+      liveCallAgain: 'Позвонить снова',
+      liveError: 'Живой голос',
+      liveDelegationFailed: 'Не удалось передать запрос Hermes',
+      liveUnavailable: reason =>
+        `Живой голосовой чат недоступен: ${reason}. Вместо него используется распознавание речи.`
     },
     native: {
       approvalTitle: 'Требуется одобрение',
@@ -726,6 +735,14 @@ export const ruOverrides = {
       }
     },
     fieldLabels: defineFieldCopy({
+      'voice.voiceChatMode': 'Тип звонка',
+      'voice.gptLive.voice': 'Голос GPT-Live',
+      'voice.gptLive.instructions': 'Персона GPT-Live',
+      'voice.clientDirect': 'Обращаться к голосовым провайдерам напрямую',
+      'stt.streaming': 'Живая расшифровка',
+      'stt.openai.streamingModel': 'Модель живой расшифровки OpenAI',
+      'stt.xai.model': 'Модель xAI STT',
+      'stt.deepinfra.model': 'Модель DeepInfra STT',
       model: 'Модель по умолчанию',
       modelContextLength:
         'Переопределяет обнаруженное окно контекста ТОЛЬКО основной модели чата (в токенах). Оставьте 0, чтобы использовать обнаруженное значение выбранной модели. Не влияет на вспомогательные модели и модели MoA.',
@@ -796,6 +813,11 @@ export const ruOverrides = {
           model: 'Модель Grok Voice',
           voice: 'Голос Grok Voice',
           instructions: 'Персона Grok Voice'
+        },
+        elevenlabsLive: {
+          model: 'Модель ElevenLabs Realtime',
+          voice: 'Голос ElevenLabs Realtime',
+          instructions: 'Персона ElevenLabs Realtime'
         },
         geminiLive: {
           model: 'Модель Gemini Live',
@@ -915,6 +937,15 @@ export const ruOverrides = {
       }
     }),
     fieldDescriptions: defineFieldCopy({
+      'voice.clientDirect':
+        'Когда приложение подключено к удалённой машине, оно само обращается к провайдерам распознавания и синтеза речи с её настройками и ключом, а не передаёт звук через машину. Если выключено, весь звук идёт через машину.',
+      'stt.streaming':
+        'Показывает текст, пока вы говорите (OpenAI, xAI, ElevenLabs). При любой ошибке используется запись.',
+      'voice.gptLive.instructions':
+        'Дополнительные предложения для персоны живого голоса (тон, темп, язык). Hermes сохраняет свой системный промпт.',
+      'voice.gptLive.voice': 'Голос для режима GPT-Live. Можно указать ID собственного голоса.',
+      'voice.voiceChatMode':
+        '«Авто» выбирает первый живой голос ниже, который может запуститься (GPT-Live, затем Grok Voice, затем Gemini Live), иначе — цепочку. Цепочка превращает вашу речь в текст для Hermes, а ответ зачитывает через провайдеров ниже. GPT-Live, Grok Voice и Gemini Live разговаривают через одну живую голосовую модель, которая передаёт настоящие задачи Hermes. GPT-Live работает по входу ChatGPT или по API-ключу OpenAI ($0.05 в минуту за голосовой слой), Grok Voice — по входу SuperGrok / X Premium+ или по API-ключу xAI, Gemini Live — по API-ключу Gemini; аккаунты ниже определяют, что использует каждый. ElevenLabs Realtime включается только вручную: он использует ваш API-ключ ElevenLabs и кредиты плана ($0.08 в минуту плюс токены модели).',
       model: 'Используется для новых чатов, если вы не выберете другую модель в композере.',
       modelContextLength: 'Оставьте 0, чтобы использовать обнаруженное окно контекста выбранной модели.',
       fallbackProviders:
@@ -982,6 +1013,11 @@ export const ruOverrides = {
           model: 'Голосовая модель реального времени от xAI для полнодуплексного голосового чата.',
           voice: 'Голос для режима Grok Voice.',
           instructions: 'Дополнительные фразы для голосовой персоны Grok Voice (тон, темп, язык). Hermes сохраняет свой системный промпт.'
+        },
+        elevenlabsLive: {
+          model: 'Модель ElevenLabs Realtime: Mini — самая быстрая и дешёвая, Max рассуждает перед ответом.',
+          voice: 'Голос для режима ElevenLabs Realtime (имя голоса ElevenLabs Realtime).',
+          instructions: 'Дополнительные фразы для голосовой персоны ElevenLabs (тон, темп, язык). Hermes сохраняет собственный системный промпт.'
         },
         geminiLive: {
           model: 'Нативная аудиомодель Gemini Live для полнодуплексного голосового чата.',
@@ -1179,6 +1215,10 @@ export const ruOverrides = {
         'Hermes обновится и перезапустится на каждом из них. Текущие ходы остановятся, пока он не вернётся.',
       updateSkippedCloud: 'Управляется Hermes Cloud',
       updateSkippedTargetChanged: 'Не обновлено: подключение теперь указывает на другой адрес, а не на подтверждённый',
+      updateUpToDate: 'Актуально',
+      updateAvailableShort: 'Доступно обновление',
+      updateAllNothing: 'Все экземпляры в актуальном состоянии.',
+      updateAllUnknown: 'Не удалось проверить, остаётся как есть',
       kindLocal: 'Локальный',
       kindRemote: 'Удалённый шлюз',
       kindCloud: 'Hermes Cloud',
@@ -1338,6 +1378,7 @@ export const ruOverrides = {
       saving: 'Сохранение…',
       updated: 'Сохранённый элемент обновлён',
       keepSecretPlaceholder: 'Оставьте пустым, чтобы не менять',
+      editOutdated: 'Запись изменилась. Закройте и снова откройте её, чтобы изменить последнюю версию.',
       editUnsupported:
         'Эта версия Hermes пока не умеет изменять сохранённые элементы. Обновите Hermes или удалите элемент и добавьте его заново.'
     },
@@ -2702,6 +2743,9 @@ export const ruOverrides = {
     noMatch: query => `Нет сеансов по запросу «${query}».`,
     results: 'Результаты',
     pinned: 'Закреплённые',
+    resizePinned: 'Изменить размер закреплённых (двойной щелчок — сброс)',
+    hidePinnedDetails: 'Скрыть профиль и шлюз',
+    showPinnedDetails: 'Показать профиль и шлюз',
     sessions: 'Сеансы',
     terminal: 'Терминал',
     files: 'Файлы',
@@ -2863,29 +2907,49 @@ export const ruOverrides = {
     voiceControls: 'Голос',
     sessionControls: 'Управление сеансом',
     voiceEngineGeminiLive: 'Gemini Live (полнодуплексный, делегирует Hermes)',
-    voiceEngineLiveNeedsKey: 'GPT-Live: войдите или добавьте API-ключ OpenAI',
+    voiceEngineLiveNeedsKey: 'GPT-Live: войдите в Nous или ChatGPT либо добавьте API-ключ OpenAI',
     voiceEngineGeminiLiveNeedsKey: 'Gemini Live: добавьте API-ключ Gemini',
-    voiceEngineNotInNous: 'Живые голоса работают через ваш собственный аккаунт OpenAI, xAI или Google, а не через подписку Nous. Распознавание речи + голос Hermes работает с Nous.',
-    voiceAccessDescription: 'Живые голоса работают по входу в подписку или по вашему API-ключу. Если есть оба, сначала используется подписка, а API-ключ подключается, когда голосовой лимит плана исчерпан.',
+    voiceEngineNotInNous: 'GPT-Live работает через ваш аккаунт Nous (платный доступ), вход в ChatGPT или ключ OpenAI; другие живые голоса — через ваш собственный аккаунт xAI, Google или ElevenLabs. Распознавание речи + голос Hermes работают с Nous.',
+    voiceAccessDescription: 'Живые голоса работают через вход в подписку, ваш API-ключ или (GPT-Live) аккаунт Nous. В режиме «Авто» сначала используется ваша подписка, затем API-ключ, затем кредиты Nous — каждый, когда предыдущий не может принять звонок.',
     voiceAccessUse: engine => `${engine} работает через`,
     voiceAccessAuto: 'Сначала подписка, потом API-ключ',
+    voiceAccessAutoNous: 'Сначала подписка, потом API-ключ, потом Nous',
     voiceAccessSubscriptionOnly: 'Только подписка',
     voiceAccessApiKeyOnly: vendor => `Только API-ключ ${vendor}`,
+    voiceAccessNousOnly: 'Только кредиты Nous',
     voiceAccessSignedIn: account => `Вход ${account}: подключён`,
     voiceAccessNotSignedIn: account => `Вход ${account}: не подключён`,
-    voiceAccessNoSubscription: 'Ни одна подписка не включает Gemini Live: нужен API-ключ Gemini.',
+    voiceAccessNoSubscription: (engine, vendor) =>
+      `У ${engine} нет входа по подписке: он работает по вашему API-ключу ${vendor}.`,
     voiceAccessKeyAdded: vendor => `API-ключ ${vendor}: добавлен`,
     voiceAccessKeyMissing: vendor => `API-ключ ${vendor}: не добавлен`,
+    voiceAccessNous: held => (held ? 'Кредиты Nous: доступны (платный аккаунт Nous)' : 'Кредиты Nous: недоступны (нужен платный аккаунт Nous)'),
+    voiceAccessNousRefresh: 'Кредиты Nous: вход в Nous обновится при начале звонка',
     voiceAccessAddKey: 'Добавить API-ключ',
-    voiceAccessNextSubscription: (account, fallsBack) => (fallsBack ? `Следующий звонок: план ${account}, затем API-ключ, если лимит закончится` : `Следующий звонок: план ${account}`),
+    voiceAccessNextSubscription: account => `Следующий звонок: план ${account}`,
+    voiceAccessNextChain: steps => `Следующий звонок: ${steps} — каждый, когда предыдущий не может принять звонок`,
+    voiceAccessThen: (before, after) => `${before}, затем ${after}`,
+    voiceAccessStepPlan: account => `план ${account}`,
+    voiceAccessStepApiKey: vendor => `ваш API-ключ ${vendor}`,
+    voiceAccessStepNous: 'ваши кредиты Nous',
     voiceAccessNextApiKey: vendor => `Следующий звонок: ваш API-ключ ${vendor} (поминутная оплата)`,
+    voiceAccessNextNous: 'Следующий звонок: ваши кредиты Nous (посекундная оплата)',
     voiceAccessNextNone: 'Следующий звонок: пока недоступен.',
     voiceAccessNextPinned: 'Следующий звонок: недоступен при этом выборе. Войдите или выберите другой вариант выше.',
     voiceEngineGeminiLiveShort: 'Gemini Live',
+    voiceEngine: 'Движок голосового чата',
+    voiceEngineChained: 'Распознавание речи + голос Hermes',
+    voiceEngineChainedShort: 'распознавание речи',
+    voiceEngineChangeFailed: 'Не удалось сменить движок голосового чата',
+    voiceEngineLive: 'GPT-Live (полнодуплексный, делегирует Hermes)',
+    voiceEngineLiveShort: 'GPT-Live',
     voiceEngineAuto: 'Авто (лучший живой голос с ключом)',
     voiceEngineAutoPicked: name => `Авто — ${name}`,
     voiceEngineGrokLive: 'Grok Voice (полнодуплексный, делегирует Hermes)',
     voiceEngineGrokLiveNeedsKey: 'Grok Voice: войдите или добавьте API-ключ xAI',
+    voiceEngineElevenLabsLive: 'ElevenLabs Realtime (полнодуплексный, делегирует Hermes)',
+    voiceEngineElevenLabsLiveNeedsKey: 'ElevenLabs Realtime: добавьте API-ключ ElevenLabs',
+    voiceEngineElevenLabsLiveShort: 'ElevenLabs',
     voiceEngineGrokLiveShort: 'Grok Voice',
     voiceEngineSignIn: account => `Войти через ${account}`,
     voiceDictation: 'Голосовая диктовка',
@@ -3088,6 +3152,7 @@ export const ruOverrides = {
       criterionLabel: 'Критерий',
       pauseGoal: 'Приостановить цель',
       resumeGoal: 'Возобновить цель',
+      continueGoal: turns => `Продолжить ещё на ${turns} ходов`,
       resumeNow: 'Возобновить сейчас',
       clearGoal: 'Очистить цель',
       clearGoalConfirmTitle: 'Очистить цель?',
@@ -3135,6 +3200,9 @@ export const ruOverrides = {
       stopLoopConfirmTitle: 'Остановить цикл?',
       stopLoopConfirmBody: 'Вы уверены, что хотите остановить этот цикл?',
       dismissLoop: 'Закрыть цикл',
+      dismissGoal: 'Закрыть цель',
+      goalIdleHours: hours => `простой ${hours} ч`,
+      goalIdleDays: days => `простой ${days} д`,
       loopPromptLabel: 'Промпт',
       loopCadenceLabel: 'Интервал',
       loopUntilLabel: 'Условие окончания',
@@ -3195,6 +3263,8 @@ export const ruOverrides = {
       scopeUncommitted: 'Незакоммиченные',
       scopeBranch: 'Ветка',
       scopeLastTurn: 'Последний ход',
+      pinnedTo: title => `Закреплено за чатом «${title}»`,
+      pinnedToOtherChat: 'Закреплено за другим чатом',
       commit: 'Коммит',
       commitAndPush: 'Коммит и Push',
       commitPlaceholder: shortcut => `Сообщение (${shortcut} — коммит)`,

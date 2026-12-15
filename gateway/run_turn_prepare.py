@@ -13,6 +13,7 @@ import threading
 import time
 from agent.i18n import t
 from agent.session_activity import format_iteration_progress
+from agent.stream_diag import turn_trace_await
 from contextlib import nullcontext, suppress
 from contextvars import copy_context
 from gateway.config import Platform
@@ -959,7 +960,8 @@ class GatewayTurnPrepareMixin:
         # from []. Restore task-local context here (before the broad cleanup finally).
         progress_holder = [None]
         try:
-            history = await self.async_session_store.load_transcript(session_entry.session_id)
+            history = await turn_trace_await("session_load", "session_loaded",
+                                             self.async_session_store.load_transcript(session_entry.session_id))
             history = await self._hmwa_run_session_hygiene(
                 event, source, session_entry, session_key, history, _quick_key, run_generation,
                 progress_holder=progress_holder,
