@@ -47,7 +47,9 @@ from hermes_cli._subprocess_compat import windows_hide_flags
 from hermes_cli.config import (
     load_config, load_config_readonly)
 from hermes_cli.config_backend import ConfigBackendUnavailable
-from hermes_cli.fallback_config import get_fallback_chain, scoped_fallback_chain
+from hermes_cli.fallback_config import (
+    FALLBACK_ROUTE_OWNER, get_fallback_chain, log_fallback_activated, scoped_fallback_chain)
+from cron import job_routing as _job_routing
 from hermes_time import now as _hermes_now, safe_strftime
 from agent.delegation_context import (
     enter_non_dispatcher_owned_context, exit_non_dispatcher_owned_context)
@@ -105,9 +107,11 @@ def _job_fallback_chain(job: dict, cfg: Any) -> Optional[list]:
     ``delegate_task`` child follows (``scoped_fallback_chain``): a chain entry is a different
     provider and usually a different model, which is exactly what the pin ruled out. Same-provider
     credential-pool rotation is not the chain and still applies. Unpinned jobs inherit the chain.
+    The job's own ``fallback_providers`` (``cron/job_routing.py``) is its declared chain, walked
+    pinned or not; ``[]`` disables fallback.
     """
-    return scoped_fallback_chain(
-        get_fallback_chain(cfg), None, pinned=_job_route_pinned(job), owner="cron job")
+    return scoped_fallback_chain(get_fallback_chain(cfg), job.get(_job_routing.FALLBACK_KEY),
+                                 pinned=_job_route_pinned(job), owner=f"cron job {job.get('id')}")
 
 
 def _fallback_chain_phrase(job: Optional[dict] = None) -> str:
@@ -115,6 +119,9 @@ def _fallback_chain_phrase(job: Optional[dict] = None) -> str:
     failed too" vs "none configured" (most installs). Fails open to "the backups failed too" if
     config can't be read — never crash delivery.
     """
+    if job is not None and job.get(_job_routing.FALLBACK_KEY) is not None:  # the job's own chain owns it
+        return "No backup provider succeeded either." if job[_job_routing.FALLBACK_KEY] else (
+            "This job's `fallback_providers` is [] (fallback disabled).")
     if job is not None and _job_route_pinned(job):
         return (
             "This job is pinned to its own provider/model, so it does not fall back to "
@@ -1663,6 +1670,9 @@ def _resolve_job_runtime(job: dict, job_id: str, jc: _CronJobConfig) -> tuple[di
                 logger.info(
                     "Job '%s': fallback resolved to %s model %s",
                     job_id, runtime.get("provider"), fb_model)
+                log_fallback_activated(owner=f"cron:{job_id}", from_provider=requested or (
+                    jc.model_cfg.get("provider") if isinstance(jc.model_cfg, dict) else ""), from_model=model,
+                    to_provider=runtime.get("provider"), to_model=fb_model, reason=resolve_exc)
                 # Delivered with the job output (#74349): a cron agent has no status rail, so the
                 # switch would otherwise stay in the scheduler log only. run_job pops it.
                 from hermes_cli.fallback_config import pre_agent_fallback_notice
@@ -2176,6 +2186,7 @@ class _CronRunScope:
         self._cron_session_var = _VAR_MAP["HERMES_CRON_SESSION"]
         self._cron_session_token = None
         self._non_dispatcher_token = None
+        self._owner_token, self.job_id = None, job_id
         self._spend_token = None
 
     def enter(self) -> None:
@@ -2187,6 +2198,8 @@ class _CronRunScope:
         # ContextVar, NOT an os.environ clear (env is shared with the worker heartbeat and
         # concurrent jobs); copy_context() carries it into the agent thread.
         self._non_dispatcher_token = enter_non_dispatcher_owned_context()
+        # FALLBACK_ACTIVATED lines from this run's agent name the job (children say "delegate").
+        self._owner_token = FALLBACK_ROUTE_OWNER.set(f"cron:{self.job_id}")
         # Each run is its own MCP spend "chat" (its approval session key is "" for every job).
         from tools.mcp.policy import bind_run
         self._spend_token = bind_run(self.task_id)
@@ -2201,6 +2214,8 @@ class _CronRunScope:
             self._cron_session_var.reset(self._cron_session_token)
         if self._non_dispatcher_token is not None:
             exit_non_dispatcher_owned_context(self._non_dispatcher_token)
+        if self._owner_token is not None:
+            FALLBACK_ROUTE_OWNER.reset(self._owner_token)
         if self._spend_token is not None:
             from tools.mcp.policy import unbind_run
             unbind_run(self._spend_token)
@@ -2239,6 +2254,7 @@ class _CronAgentSetup:
     fallback_model: Any = None
     credential_pool: Any = None
     fallback_notice: Optional[str] = None
+    delegation_override: Optional[dict] = None  # the job's ``delegation`` route for its subagents
 
 
 def _resolve_cron_agent_setup(job: dict, job_id: str, job_name: str, jc) -> _CronAgentSetup:
@@ -2258,6 +2274,8 @@ def _resolve_cron_agent_setup(job: dict, job_id: str, job_name: str, jc) -> _Cro
     # Runtime backstop (CWE-200/522): fail closed BEFORE resolution on a provider/base_url pair
     # that would ship a stored credential off-host; hand-written jobs bypass create-time checks.
     _guard_job_credential_exfil(job)
+    # Same backstop for the job's own routing fields (a hand-edited store skips update_job).
+    setup.delegation_override = _job_routing.job_routing(job)[1]
 
     setup.blocked = _preflight_or_block(job, job_id, job_name, _cfg)
     if setup.blocked is not None:
@@ -2286,7 +2304,7 @@ def _resolve_cron_agent_setup(job: dict, job_id: str, job_name: str, jc) -> _Cro
 def _construct_cron_agent(AIAgent, job: dict, _cfg: dict, setup: _CronAgentSetup, *, workdir, session_id, session_db, persistence=None):
     runtime = setup.runtime
     pr = _cfg.get("provider_routing") or {}
-    return AIAgent(
+    agent = AIAgent(
         model=setup.model,
         api_key=runtime.get("api_key"),
         base_url=runtime.get("base_url"),
@@ -2318,6 +2336,9 @@ def _construct_cron_agent(AIAgent, job: dict, _cfg: dict, setup: _CronAgentSetup
         session_id=session_id,
         session_db=session_db, persistence=persistence,
     )
+    # Read by delegate_task's route resolution (agent/subagents/config.py::delegation_config_for).
+    agent._delegation_route_override = setup.delegation_override
+    return agent
 
 
 class _FireAudit:

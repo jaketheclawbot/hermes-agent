@@ -550,6 +550,10 @@ def _resolve_runtime_with_fallback(resolve_kwargs: dict | None = None) -> _Runti
                 logging.getLogger(__name__).warning(
                     "Primary %s (%s), falling back to %s model %s",
                     primary_failure_wording(primary_exc)[0], primary_exc, fb_provider, fb_model)
+                from hermes_cli.fallback_config import fallback_route_owner, log_fallback_activated
+                log_fallback_activated(owner=fallback_route_owner(), from_provider=(resolve_kwargs or {}).get("requested"),
+                                       from_model=(resolve_kwargs or {}).get("target_model"),
+                                       to_provider=runtime["provider"], to_model=fb_model, reason=primary_exc)
                 return _RuntimeFallbackResolution(runtime, fb_model, True)
             except Exception:
                 continue

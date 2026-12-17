@@ -290,9 +290,10 @@ class SubagentLifecycleService:
                 raise SubagentLifecycleError("Duplicate correlation_id for this parent session.")
         # Lazy: delegate construction stays internal, plugins never import private delegation helpers.
         from agent.subagents.spawn import _build_child_preserving_parent_tools, _credential_overrides
-        from agent.subagents.config import _get_max_iterations, _load_config, _resolve_delegation_credentials
-        # Routing precedence: request.provider > delegation config > parent.
-        routing_cfg = {"provider": request.provider, "model": request.model or ""} if request.provider is not None else _load_config()
+        from agent.subagents.config import _get_max_iterations, _resolve_delegation_credentials, delegation_config_for
+        # Routing precedence: request.provider > delegation config (a cron job's own route included) > parent.
+        routing_cfg = ({"provider": request.provider, "model": request.model or ""} if request.provider is not None
+                       else delegation_config_for(parent))
         try:
             creds = _resolve_delegation_credentials(routing_cfg, parent)
         except ValueError as exc:

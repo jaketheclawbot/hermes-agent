@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import weakref
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any, Dict, Iterator, List, NamedTuple, Optional
@@ -521,6 +522,37 @@ def _resolve_delegation_credentials(cfg: dict, parent_agent) -> dict:
             _merge_request_overrides(getattr(parent_agent, "request_overrides", None), explicit_request_overrides),
         )
     return _runtime_provider_credentials(values, explicit_request_overrides)
+
+# Route keys of the ``delegation`` section. A per-run override (a cron job's ``delegation``, set by the
+# scheduler as ``agent._delegation_route_override``) replaces ALL of them, never field by field: a global
+# base_url/api_key/api_mode left under the job's provider would hand one route's key to another's endpoint.
+_DELEGATION_ROUTE_KEYS = frozenset({
+    "provider", "model", "base_url", "api_key", "api_mode", "command", "args", "request_overrides",
+    "reasoning_effort", "fallback_providers", "service_tier"})
+
+
+def _route_override(agent: Any) -> Optional[dict]:
+    """The nearest bound override up the delegation tree (``_delegate_parent_ref``), so an orchestrator
+    child of a cron run delegates on the job's route too."""
+    while agent is not None:
+        override = getattr(agent, "_delegation_route_override", None)
+        if isinstance(override, dict) and override:
+            return override
+        ref = getattr(agent, "_delegate_parent_ref", None)
+        agent = ref() if isinstance(ref, weakref.ReferenceType) else None
+    return None
+
+
+def delegation_config_for(parent_agent: Any) -> dict:
+    """The ``delegation`` section as *parent_agent*'s children see it: the global section, with its route
+    replaced by the owner's override when one is bound (cron jobs only; interactive sessions carry none, so
+    they read the section unchanged). Non-route knobs (concurrency, depth, timeouts...) stay global."""
+    cfg = _load_config()
+    override = _route_override(parent_agent)
+    if override is None:
+        return cfg
+    return {**{k: v for k, v in cfg.items() if k not in _DELEGATION_ROUTE_KEYS}, **override}
+
 
 def _load_config() -> dict:
     """The ``delegation`` config section (read-only — do NOT mutate; no deepcopy, since this runs on

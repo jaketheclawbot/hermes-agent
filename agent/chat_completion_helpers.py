@@ -1830,6 +1830,9 @@ def _log_fallback_activated(agent, reason, old_model, old_provider, fb_model, fb
     """A billing switch is a WARNING naming the profile, both models and the remedy: the gateway
     persists the turn as a transient failure otherwise, and nothing in the log says the paid
     model was refused for credits or how to fix it (#115702). Other reasons stay INFO."""
+    from hermes_cli.fallback_config import fallback_route_owner, log_fallback_activated
+    log_fallback_activated(owner=fallback_route_owner(agent), from_provider=old_provider, from_model=old_model,
+                           to_provider=fb_provider, to_model=fb_model, reason=reason)
     if reason != FailoverReason.billing:
         logger.info("Fallback activated: %s → %s (%s)", old_model, fb_model, fb_provider)
         return

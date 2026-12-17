@@ -42,7 +42,7 @@ from cron.jobs_normalize import (
 )
 from cron import jobs_time
 from cron.scheduler_ownership import _claim_owner_is_dead
-from cron import extra_fire, jobs_error_text, store_health
+from cron import extra_fire, job_routing, jobs_error_text, store_health
 from typing import Optional, Dict, List, Any, Callable, Set, Tuple, Union, Collection
 
 logger = logging.getLogger(__name__)
@@ -1741,6 +1741,8 @@ _CREATE_FIELD_NORMALIZERS: dict[str, Callable[[Any], Any]] = {
     "grace_minutes": jobs_time.normalize_grace_minutes,
     "catch_up": _normalize_catch_up,
     "wrap_response": normalize_wrap_response,
+    job_routing.FALLBACK_KEY: job_routing.normalize_fallback_providers,
+    job_routing.DELEGATION_KEY: job_routing.normalize_delegation,
 }
 _UPDATE_FIELD_NORMALIZERS: dict[str, Callable[[Any], Any]] = {
     # [] is an explicit zero-tool allowlist and must survive the update path as [] too (#82010).
@@ -1756,6 +1758,9 @@ _UPDATE_FIELD_NORMALIZERS: dict[str, Callable[[Any], Any]] = {
     "grace_minutes": jobs_time.normalize_grace_minutes,
     "catch_up": _normalize_catch_up,
     "wrap_response": normalize_wrap_response,
+    # Per-job routing (cron/job_routing.py): None clears (default rule), [] disables the job's fallback.
+    job_routing.FALLBACK_KEY: job_routing.normalize_fallback_providers,
+    job_routing.DELEGATION_KEY: job_routing.normalize_delegation,
 }
 
 
@@ -1811,6 +1816,8 @@ def create_job(
     timezone: Optional[str] = None,
     grace_minutes: Optional[int] = None,
     wrap_response: Optional[bool] = None,
+    fallback_providers: Any = None,
+    delegation: Any = None,
     _paused_draft: Optional[dict[str, str]] = None,
 ) -> dict[str, Any]:
     """Create a new cron job and return the stored record.
@@ -1911,6 +1918,7 @@ def create_job(
         ("failure_deliver", f["failure_deliver"]), ("interpreter", f["interpreter"]),
         ("timezone", f["timezone"]), ("grace_minutes", f["grace_minutes"]),
         ("catch_up", f["catch_up"]), ("wrap_response", f["wrap_response"]),
+        ("fallback_providers", f["fallback_providers"]), ("delegation", f["delegation"]),
         ("paused_draft", _paused_draft),
     ):
         if value is not None:

@@ -1511,6 +1511,10 @@ def resolve_runtime_with_fallback(config: Optional[dict[str, Any]], *, requested
             # mislabel it as an auth failure (#32790).
             logger.warning("Primary provider %s (%s). Falling back to %s/%s",
                            primary_failure_wording(primary_exc)[0], primary_exc, provider, model)
+            from hermes_cli.fallback_config import fallback_route_owner, log_fallback_activated
+            log_fallback_activated(owner=fallback_route_owner(), from_provider=resolve_requested_provider(requested),
+                                   from_model=target_model, to_provider=runtime["provider"], to_model=model,
+                                   reason=primary_exc)
             # Carry the primary's failed login forward: if the backup then fails, the turn's copy must
             # lead with the re-login, not only the backup's error.
             from agent.primary_auth_fallback import RUNTIME_KEY, primary_auth_failure_from_exc

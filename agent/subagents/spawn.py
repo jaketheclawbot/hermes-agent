@@ -257,7 +257,7 @@ def _build_child_agent(
     # General delegation behavior (reasoning, compression, capabilities) stays
     # global. Only fallback policy follows the owner of a per-call route such
     # as auxiliary.review.
-    delegation_cfg = delegate_tool_config._load_config()
+    delegation_cfg = delegate_tool_config.delegation_config_for(parent_agent)
     child_toolsets, child_disabled_toolsets = _resolve_child_toolsets(parent_agent, toolsets, effective_role)
     child_prompt = _build_child_system_prompt(
         workspace_path=_resolve_workspace_hint(parent_agent), role=effective_role,
@@ -666,7 +666,7 @@ def delegate_task(
             f"multiplies API cost)."
         )
 
-    cfg = delegate_tool_config._load_config()
+    cfg = delegate_tool_config.delegation_config_for(parent_agent)
     default_max_iter = delegate_tool_config._get_max_iterations()
     # Caller-supplied max_iterations is ignored: the config value is authoritative
     # so budgets stay predictable (kwarg kept for internal callers/tests).

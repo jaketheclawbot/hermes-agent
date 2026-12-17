@@ -121,6 +121,12 @@ def build_cron_parser(subparsers, *, cmd_cron: Callable) -> None:
         help="Catch-up window override in minutes (0-1440) for a cron schedule. "
             "Default: half the period, clamped to 2-120 minutes. 0 = never catch up "
             "(a missed occurrence is skipped, not run late).")
+    cron_create.add_argument("--fallback-providers", dest="fallback_providers",
+        help="This job's own fallback chain as JSON (same shape as config fallback_providers), "
+            "walked even when the job is pinned; '[]' disables fallback.")
+    cron_create.add_argument("--delegation",
+        help="Route for delegate_task subagents spawned by this job, as JSON "
+            "({provider, model, base_url, reasoning_effort, fallback_providers}).")
     cron_create.add_argument(
         "--continuity", dest="continuity", action="store_const", const=True, default=None,
         help="Each run wakes up with the job's own previous output injected "
@@ -199,6 +205,16 @@ def build_cron_parser(subparsers, *, cmd_cron: Callable) -> None:
     cron_edit.add_argument("--grace-minutes", dest="grace_minutes",
         help="Catch-up window override in minutes (0-1440). 0 = never catch up. "
             "Pass empty string to restore the computed window.")
+    cron_edit.add_argument("--fallback-providers", dest="fallback_providers",
+        help="This job's own fallback chain as JSON, e.g. "
+            "'[{\"provider\": \"openrouter\", \"model\": \"z-ai/glm-5.2\"}]' (same shape as "
+            "config fallback_providers; walked at credential resolution and mid-run even when the "
+            "job is pinned). '[]' disables fallback; empty string clears (default rule).")
+    cron_edit.add_argument("--delegation",
+        help="Route for delegate_task subagents spawned by this job, as JSON: "
+            "'{\"provider\": ..., \"model\": ..., \"base_url\": ..., \"reasoning_effort\": ..., "
+            "\"fallback_providers\": [...]}' (overrides config delegation.* for this job's runs). "
+            "Empty string clears.")
 
     # lifecycle actions
     cron_pause = cron_subparsers.add_parser("pause", help="Pause a scheduled job")

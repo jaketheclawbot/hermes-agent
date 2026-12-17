@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import re
+from contextvars import ContextVar
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -114,6 +116,47 @@ def pre_agent_fallback_notice(
     primary_desc = "/".join(str(p).strip() for p in (primary_provider, primary_model) if p) or "primary"
     fallback_desc = "/".join(str(p).strip() for p in (fallback_provider, fallback_model) if p) or "fallback"
     return f"⚠️ Provider fallback: {primary_desc} unavailable; using {fallback_desc} for this response."
+
+
+# ── FALLBACK_ACTIVATED: the one greppable line per real switch onto a fallback route ─────────────
+# Format (an external watcher parses it; tests/agent/test_fallback_activated_event.py pins it):
+#   FALLBACK_ACTIVATED owner=<main|cron:<job_id>|delegate> from=<provider>/<model> to=<provider>/<model> reason=<class>
+# Every value is one whitespace-free token ("-" when unknown); the provider is everything before the
+# FIRST "/" (models may contain "/"). ``reason`` is the classified failover reason on a mid-run switch
+# (``rate_limit``, ``billing``, ``server_error``...), the failed resolution's exception class at
+# credential resolution (``AuthError``, ``ConnectError``...), or ``no_credentials`` at agent init.
+FALLBACK_ACTIVATED_EVENT = "FALLBACK_ACTIVATED"
+# Who owns the route being switched, for agents that are not delegated children: the cron run scope
+# binds ``cron:<job_id>`` (copy_context carries it into the agent thread); everything else is "main".
+FALLBACK_ROUTE_OWNER: ContextVar[str] = ContextVar("hermes_fallback_route_owner", default="main")
+_event_logger = logging.getLogger("run_agent")  # the agent logger: lands in agent.log at INFO
+
+
+def fallback_route_owner(agent: Any = None) -> str:
+    """``delegate`` for a delegated child (by platform or depth), else the bound owner (``main``)."""
+    depth = getattr(agent, "_delegate_depth", 0)
+    if agent is not None and (getattr(agent, "platform", None) == "subagent" or (isinstance(depth, int) and depth > 0)):
+        return "delegate"
+    return FALLBACK_ROUTE_OWNER.get()
+
+
+def _event_token(value: Any) -> str:
+    return re.sub(r"\s+", "_", str(value or "").strip()) or "-"
+
+
+def _event_reason(reason: Any) -> str:
+    if isinstance(reason, BaseException):
+        return type(reason).__name__
+    return _event_token(getattr(reason, "value", reason) if reason is not None else "unknown")
+
+
+def log_fallback_activated(*, owner: str, from_provider: Any, from_model: Any, to_provider: Any, to_model: Any,
+                           reason: Any) -> None:
+    """Emit the FALLBACK_ACTIVATED line (format above). Call only once the switch has happened."""
+    _event_logger.info(
+        "%s owner=%s from=%s/%s to=%s/%s reason=%s", FALLBACK_ACTIVATED_EVENT, _event_token(owner),
+        _event_token(from_provider), _event_token(from_model), _event_token(to_provider), _event_token(to_model),
+        _event_reason(reason))
 
 
 

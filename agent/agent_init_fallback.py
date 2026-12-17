@@ -54,12 +54,13 @@ class InitFallbackPick:
     index: int = -1  # the picked rung's position in the walked entries
 
 
-def walk_init_fallback_chain(agent, fallback_model, *, primary: Optional[tuple[Any, Any]] = None) -> InitFallbackPick:
+def walk_init_fallback_chain(agent, fallback_model, *, primary: Optional[tuple[Any, Any]] = None,
+                             reason: str = "no_credentials") -> InitFallbackPick:
     """Put ``agent`` on the first fallback rung whose credentials resolve (the primary had none, or could
     not build its client). ``primary`` is the ``(provider, model)`` the user chose, for the notice; default
-    the agent's current route."""
+    the agent's current route. ``reason`` names why the primary was left, for the FALLBACK_ACTIVATED line."""
     from agent.auxiliary_client import resolve_provider_client
-    from hermes_cli.fallback_config import pre_agent_fallback_notice
+    from hermes_cli.fallback_config import fallback_route_owner, log_fallback_activated, pre_agent_fallback_notice
     primary_provider, primary_model = primary or (agent.provider, agent.model)
     refused = []
     for index, fb in enumerate(_fallback_entries(fallback_model)):
@@ -82,6 +83,9 @@ def walk_init_fallback_chain(agent, fallback_model, *, primary: Optional[tuple[A
             refused.append((fb_provider, "no usable credentials"))
             continue
         agent._fallback_activated = True
+        log_fallback_activated(owner=fallback_route_owner(agent), from_provider=primary_provider,
+                               from_model=primary_model, to_provider=fb_provider, to_model=fb_model or fb["model"],
+                               reason=reason)
         # Shown at turn start ("⚠️ Provider fallback: X unavailable; using Y"): the user must see which provider
         # answers. The gateway and TUI replace it with their own when they switched before building the agent.
         agent._pending_fallback_notice = pre_agent_fallback_notice(primary_provider, primary_model, fb_provider, fb["model"])

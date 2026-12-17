@@ -847,7 +847,7 @@ def _build_on_init_fallback(agent, fallback_model, primary_exc: Exception) -> bo
     primary = (agent.provider, agent.model)
     entries = _fallback_entries(fallback_model)
     while entries:
-        pick = walk_init_fallback_chain(agent, entries, primary=primary)
+        pick = walk_init_fallback_chain(agent, entries, primary=primary, reason=type(primary_exc).__name__)
         if not (pick.bound or pick.client is not None):
             return False
         entries = entries[pick.index + 1:]
