@@ -1291,6 +1291,34 @@ Before this rule, a pinned job whose provider failed could run on the first work
 
 A single rate-limited key therefore does not fail a run that has another credential for the same provider, and unpinned jobs still survive a provider outage when a chain is configured.
 
+### Per-job fallback chain and subagent route
+
+A job can carry its **own** fallback chain, same shape as the global key, which it walks whether or not it is pinned (at credential resolution and mid-run). `[]` disables fallback for the job; `""` clears the field so the rules above apply again:
+
+```bash
+hermes cron edit <job_id> --fallback-providers '[{"provider": "openrouter", "model": "z-ai/glm-5.2"}]'
+hermes cron edit <job_id> --fallback-providers '[]'   # no fallback at all
+hermes cron edit <job_id> --fallback-providers ''     # back to the default rule
+```
+
+`hermes cron create` takes the same `--fallback-providers` / `--delegation` flags.
+
+`--delegation` routes the `delegate_task` subagents a job's run spawns, instead of the global `delegation.*` route (non-route knobs such as `max_concurrent_children` stay global, and interactive sessions are unaffected). The child's fallback chain is the override's own `fallback_providers` (none when absent):
+
+```bash
+hermes cron edit <job_id> --delegation '{"provider": "anthropic", "model": "claude-sonnet-5", "reasoning_effort": "low", "fallback_providers": [{"provider": "deepseek", "model": "deepseek-chat"}]}'
+```
+
+In `jobs.json` they are the job's `fallback_providers` (list of `{provider, model, base_url?}`) and `delegation` (`{provider?, model?, base_url?, reasoning_effort?, fallback_providers?}`, at least one of provider/model/base_url). Neither stores credentials (`api_key` is refused); a `base_url` passes the same exfiltration check as a job's own. The agent's `cronjob_manage` tool does not expose them (inference routing is user-owned).
+
+Every real switch onto a fallback route, by any agent, logs one line to `agent.log`:
+
+```
+FALLBACK_ACTIVATED owner=<main|cron:<job_id>|delegate> from=<provider>/<model> to=<provider>/<model> reason=<class>
+```
+
+Each value is one whitespace-free token (`-` when unknown); the provider is everything before the first `/`. `reason` is the failover classification on a mid-run switch (`rate_limit`, `billing`, `server_error`...), the failed resolution's exception class before the run (`AuthError`, `ConnectError`...), or `no_credentials` at agent start.
+
 ## Run failures (`last_error`)
 
 A failed agent run records a concise `last_error`, visible in job listings and `/cron list`
