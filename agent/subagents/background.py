@@ -903,7 +903,7 @@ def _dispatch_admitted(
     except Exception as exc:
         logger.exception("Failed to persist async delegation%s %s", label, delegation_id)
         _drop_unsubmitted(delegation_id)
-        return {"status": "rejected", "error": f"Failed to persist async delegation: {exc}"}
+        return {"status": "rejected", "error": f"Failed to schedule async delegation{label}: {exc}"}
     if not persisted:
         _drop_unsubmitted(delegation_id)
         return {"status": "rejected", "error": "Async delegation dispatch was not durably admitted."}
