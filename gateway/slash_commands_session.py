@@ -333,7 +333,7 @@ class GatewaySessionCommandsMixin:
         event.accept_interrupt()  # past admission and slash access: the adapter may cancel the turn
         source = event.source
         session_key = self._session_key_for_source(source)
-        await self._hm_stop_owner_turn(session_key)  # idle and confirmed resets too (N53)
+        await self._hm_stop_owner_turn(session_key, arrival=getattr(event, '_relay_arrival', None))
         # The idle /new and /reset path does not pass through the interrupt
         # funnel, but it still supersedes any durable parked UI request.
         try:
