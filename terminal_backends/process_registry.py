@@ -1249,7 +1249,12 @@ class ProcessRegistry(ProcessTerminationMixin, ProcessCheckpointMixin, ProcessOu
             if session.notify_on_complete:
                 return
             session.notify_on_complete = True
-            if session._finish_claimed:
+            exited_first = session._finish_claimed
+        if exited_first:
+            # The supplementary receipt has its own lock; never hold the registry
+            # lock while writing it, because a concurrent kill must correct it.
+            save_completed_result(session)
+            with self._lock:
                 try:
                     if not self._publish_finished(session, False, publish_completion=True):
                         raise RuntimeError("late completion checkpoint failed")

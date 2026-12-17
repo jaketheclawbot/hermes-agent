@@ -187,6 +187,7 @@ def test_both_stops_keep_partial_output_but_only_a_child_stop_delivers_it(stop):
 
     parent = _parent()
     with patch.object(process_registry, "completion_queue", queue.Queue()) as completions, \
+            patch("tools.completion_queue.completion_queue", completions), \
             patch("run_agent.AIAgent", side_effect=build):
         try:
             out = json.loads(delegate_task(tasks=[{"goal": "long job"}], background=True, parent_agent=parent))
