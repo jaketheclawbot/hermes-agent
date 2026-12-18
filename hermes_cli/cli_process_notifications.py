@@ -81,7 +81,7 @@ class CLIProcessNotificationsMixin:
         for notifications in group_process_notifications(pairs):
             event, text = notifications[0]
             evt_type = event.get("type", "completion")
-            if evt_type == "completion":
+            if len(notifications) > 1 or evt_type == "completion":
                 pending = ProcessNotificationBatch(notifications)
             elif evt_type == "heartbeat":
                 pending = TimelineNotification(text, heartbeat_display_text(event), HEARTBEAT_DISPLAY_KIND)
@@ -203,6 +203,9 @@ class CLIProcessNotificationsMixin:
             PROCESS_COMPLETE_DISPLAY_KIND, ProcessNotificationBatch, TimelineNotification)
         if isinstance(user_input, _DurableCompletionMessage):
             user_input = user_input.text
+        from hermes_cli.cli_loops_mixin import GoalReminder
+        if isinstance(user_input, GoalReminder):
+            user_input = user_input.resolve(self._get_goal_manager())  # ty: ignore[missing-attribute]  # CLILoopsMixin
         if isinstance(user_input, ProcessNotificationBatch):
             rendered = user_input.render(process_registry)
             user_input = rendered and TimelineNotification(
