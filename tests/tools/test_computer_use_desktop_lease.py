@@ -366,15 +366,36 @@ def test_terminal_remote_ssh_osascript_does_not_acquire_local_lease(monkeypatch)
 def test_computer_use_busy_fails_before_backend(monkeypatch):
     from tools.computer_use import tool
 
-    monkeypatch.setattr(
-        desktop_lease,
-        "acquire_desktop",
-        lambda _sid, **_kw: {"ok": False, "code": "desktop_busy", "owner": "another"},
-    )
+    seen = {}
+
+    def fake_acquire(sid, **kw):
+        seen["sid"] = sid
+        seen["kw"] = kw
+        return {"ok": False, "code": "desktop_busy", "owner": "another"}
+
+    monkeypatch.setattr(desktop_lease, "acquire_desktop", fake_acquire)
     monkeypatch.setattr(tool, "_get_backend", lambda **_kw: pytest.fail("backend started"))
 
     result = json.loads(tool.handle_computer_use({"action": "capture"}, session_id="me"))
     assert result["code"] == "desktop_busy"
+    assert seen["sid"] == "me"
+    assert seen["kw"].get("park") is True
+
+
+def test_computer_use_parks_for_automatic_wake_when_busy(lease_home, monkeypatch):
+    from tools.computer_use import tool
+
+    desktop_lease.acquire_desktop("owner")
+    monkeypatch.setattr(tool, "_get_backend", lambda **_kw: pytest.fail("backend started"))
+
+    result = json.loads(tool.handle_computer_use({"action": "capture"}, session_id="waiter"))
+    assert result["ok"] is False
+    assert result["code"] == "desktop_parked"
+    assert result["queue_position"] == 1
+    assert str(result.get("wait_id") or "").startswith("desktop_wait_")
+    state = json.loads(lease_home.read_text())
+    assert state["queue"][0]["session_id"] == "waiter"
+    assert state["queue"][0]["parked"] is True
 
 
 def test_terminal_osascript_busy_never_executes(monkeypatch):
