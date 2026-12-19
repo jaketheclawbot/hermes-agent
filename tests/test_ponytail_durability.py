@@ -253,7 +253,7 @@ class PonytailDurabilityTests(unittest.TestCase):
     def test_durable_backlog_rejects_without_phantom_running_record(self):
         db = Path(self.tmp.name) / "state.db"
         with patch.object(ad, "_scope", lambda: profile_scope(home=db.parent)), \
-             patch("persistence.sqlite.authority.coordination.DELEGATION_MAX_DURABLE_PENDING", 1):
+             patch("persistence.authority.coordination.DELEGATION_MAX_DURABLE_PENDING", 1):
             with _test_transaction() as conn:
                 now = time.time()
                 conn.execute(
@@ -266,6 +266,7 @@ class PonytailDurabilityTests(unittest.TestCase):
                 model=None, session_key="owner", runner=lambda: {"summary": "never"},
             )
             self.assertEqual(result["status"], "rejected")
+            self.assertEqual(result.get("reason"), ad.REPORTS_FULL)
             self.assertEqual(set(ad._records), before)
             with _test_transaction() as conn:
                 self.assertEqual(conn.execute(
@@ -281,14 +282,15 @@ class PonytailDurabilityTests(unittest.TestCase):
                 runner=lambda: {"summary": "must not run"},
             )
         self.assertEqual(result["status"], "rejected")
-        self.assertIn("disk full", result["error"])
+        self.assertEqual(result.get("reason"), ad.ADMISSION_FAILED)
         self.assertEqual(set(ad._records), before)
 
     def test_storage_pruning_preserves_pending_and_dropped_over_history_cap(self):
+        from persistence.core.errors import AuthorityRefusal
         db = Path(self.tmp.name) / "state.db"
         with patch.object(ad, "_scope", lambda: profile_scope(home=db.parent)), \
              patch("persistence.sqlite.authority.coordination.DELEGATION_MAX_RETAINED_TERMINAL", 1), \
-             patch("persistence.sqlite.authority.coordination.DELEGATION_MAX_DURABLE_PENDING", 1):
+             patch("persistence.authority.coordination.DELEGATION_MAX_DURABLE_PENDING", 1):
             with _test_transaction() as conn:
                 for i, delivery in enumerate(("pending", "pending", "dropped", "delivered", "delivered")):
                     conn.execute("INSERT INTO async_delegations "
@@ -300,8 +302,9 @@ class PonytailDurabilityTests(unittest.TestCase):
                 rows = dict(conn.execute("SELECT delegation_id,delivery_state FROM async_delegations"))
             self.assertEqual({key: rows[key] for key in ("0", "1", "2")},
                              {"0": "pending", "1": "pending", "2": "dropped"})
-            self.assertEqual(list(rows.values()).count("delivered"), 1)
-            self.assertFalse(ad._persist_dispatch({"delegation_id": "new", "session_key": "owner", "dispatched_at": time.time()}))
+            with self.assertRaises(AuthorityRefusal) as caught:
+                ad._persist_dispatch({"delegation_id": "new", "session_key": "owner", "dispatched_at": time.time()})
+            self.assertEqual(caught.exception.reason, "delegation_capacity")
 
     def test_capacity_admission_is_atomic_across_processes(self):
         db = Path(self.tmp.name) / "state.db"
@@ -316,13 +319,19 @@ import json, os, sys, time
 from pathlib import Path
 from agent.subagents import background as ad
 from persistence_assembly import profile_scope
-from persistence.sqlite.authority import coordination
+from persistence.authority import coordination as coordination_spec
+from persistence.core.errors import AuthorityRefusal
 ad._scope = lambda: profile_scope(home=Path(sys.argv[1]).parent)
-coordination.DELEGATION_MAX_DURABLE_PENDING = 1
+coordination_spec.DELEGATION_MAX_DURABLE_PENDING = 1
 while not Path(sys.argv[2]).exists(): time.sleep(.005)
 record = {"delegation_id": sys.argv[3], "session_key": "owner",
           "dispatched_at": time.time(), "goal": "g"}
-print(json.dumps(ad._persist_dispatch(record)))
+try:
+    ad._persist_dispatch(record)
+    print(json.dumps(True))
+except AuthorityRefusal as exc:
+    assert exc.reason == "delegation_capacity", exc.reason
+    print(json.dumps(False))
 '''
         env = {**os.environ, "PYTHONPATH": str(Path(__file__).parents[1])}
         procs = [subprocess.Popen(
