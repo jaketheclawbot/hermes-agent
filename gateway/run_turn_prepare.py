@@ -930,7 +930,8 @@ class GatewayTurnPrepareMixin:
                 owned = {}
                 self._session_workdir_task_overrides = owned
             owned.setdefault(session_key, {})[session_entry.session_id] = session_workdir
-        _session_env_tokens = self._set_session_env(context, cwd=session_workdir)
+        # Carried channel workdir; passed only when set, so the call keeps the upstream seam shape.
+        _session_env_tokens = self._set_session_env(context, **({"cwd": session_workdir} if session_workdir else {}))
         # Self-injected turns (internal=True) persist with a DB-only display_kind: timeline notices, not user bubbles.
         from gateway.response_filters import display_kind_for_event
         persist_user_display_kind = display_kind_for_event(event)

@@ -274,7 +274,10 @@ class GatewayRuntimeInitMixin:
 
     async def _stop_state_db_background_maintenance(self) -> None:
         """Cancel and join the worker before any SessionDB handle is closed."""
-        self._state_db_maintenance_cancel.set()
+        cancel = getattr(self, "_state_db_maintenance_cancel", None)
+        if cancel is None:  # a runner whose runtime init never ran has no worker to stop
+            return
+        cancel.set()
         task = getattr(self, "_state_db_maintenance_task", None)
         if task is None or task.done():
             return
