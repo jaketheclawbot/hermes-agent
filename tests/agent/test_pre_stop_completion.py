@@ -273,7 +273,7 @@ def test_continuation_scaffold_never_reaches_append_only_store_or_user_intent(
     assert "SYNTHETIC COMPLETION CONTINUATION" not in durable_text
     assert result["final_response"] == "Final after tool."
 
-    from agent.conversation_compression import _is_real_user_message
+    from agent.compaction.conversation_compression import _is_real_user_message  # moved upstream
     assert not _is_real_user_message({
         "role": "user",
         "content": "[SYNTHETIC COMPLETION CONTINUATION] continue with a tool.",

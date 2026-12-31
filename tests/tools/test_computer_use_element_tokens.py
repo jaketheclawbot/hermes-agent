@@ -178,7 +178,7 @@ class TestForegroundElementMovedSinceCapture:
         self.reads = []
         self.window_bounds = list(window_bounds or ({"x": 0, "y": 0, "width": 900, "height": 600},))
 
-        def fake_call_tool(name, args):
+        def fake_call_tool(name, args, timeout=30.0):  # carried: capture passes a per-tool timeout
             if name == "list_windows":
                 return {"data": "", "isError": False, "structuredContent": {"windows": [{
                     "app_name": "GammaApp.exe", "pid": 9, "window_id": 1, "is_on_screen": True,
@@ -311,9 +311,9 @@ class TestForegroundElementMovedSinceCapture:
         rows = [("Button", "Open", self.LEFT), ("Button", "Open", self.RIGHT)]
         backend = self._backend(*[rows] * 6)
         driver, answers = backend._session.call_tool.side_effect, [structured]
-        backend._session.call_tool.side_effect = lambda name, args: (
+        backend._session.call_tool.side_effect = lambda name, args, **kw: (
             {"data": "No click was sent.", "isError": True, "structuredContent": answers.pop()}
-            if name == "click" and answers else driver(name, args))
+            if name == "click" and answers else driver(name, args, **kw))
         backend.capture(mode="ax")
         return backend
 

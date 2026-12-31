@@ -56,6 +56,9 @@ def test_cron_override_routes_the_child_and_owns_its_fallback_chain():
     assert kwargs["reasoning_config"] == {"enabled": True, "effort": "low"}
     assert {c.kwargs.get("requested") for c in resolve.call_args_list} == {"anthropic"}  # never the global route
     # The whole delegation tree keeps the job's route: an orchestrator child delegates on it too.
+    # AIAgent is mocked, so bind the identity its __init__ would bind (upstream stamps the parent ref there).
+    from agent.child_identity import bind_child_identity
+    bind_child_identity(child, kwargs["child_identity"])
     with patch("agent.subagents.config._load_config", return_value=dict(GLOBAL)):
         assert delegation_config_for(child)["provider"] == "anthropic"
 

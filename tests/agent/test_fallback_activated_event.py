@@ -116,7 +116,8 @@ def test_gateway_resolution_time_switch_is_owned_by_main(caplog):
 
     def resolve(**kwargs):
         if kwargs.get("requested") == "openrouter":
-            return {"provider": "openrouter", "api_key": "k", "base_url": "https://or.example/v1"}
+            # upstream runtime_has_credentials needs a key of at least 4 characters
+            return {"provider": "openrouter", "api_key": "k-test-openrouter", "base_url": "https://or.example/v1"}
         raise AuthError("No Codex credentials stored")
 
     with caplog.at_level(logging.INFO, logger="run_agent"), \

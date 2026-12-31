@@ -9,6 +9,7 @@ from tools.computer_use.cua_backend import CuaDriverBackend
 def test_token_attachment_uses_explicit_tool_schema(claim, schema, expected):
     backend = CuaDriverBackend.__new__(CuaDriverBackend)
     backend._snapshot_tokens = {17: 's00000001:17'}
+    backend._invalidated_indices, backend._write_only_indices = set(), set()  # upstream stale-row guards
     backend._session = SimpleNamespace(
         call_tool=lambda name, args: {"data": {}, "isError": False},
         supports_capability=lambda cap, tool=None: claim,
@@ -24,6 +25,7 @@ def test_token_attachment_uses_explicit_tool_schema(claim, schema, expected):
 def test_schema_does_not_invent_missing_snapshot_token():
     backend = CuaDriverBackend.__new__(CuaDriverBackend)
     backend._snapshot_tokens = {}
+    backend._invalidated_indices, backend._write_only_indices = set(), set()
     backend._session = SimpleNamespace(
         call_tool=lambda name, args: {"data": {}, "isError": False},
         supports_capability=lambda *a, **kw: False,
