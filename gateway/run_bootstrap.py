@@ -539,9 +539,14 @@ def _start_cron_ticker(runner, cron_provider, cron_stop: threading.Event, cron_p
     """Start the supervised cron ticker for *cron_provider*; returns its thread."""
     from gateway.run import Dict, _cron_profile_gate, _cron_tick_profile_homes, asyncio, logger
     from cron.scheduler_provider import InProcessCronScheduler
+    from gateway import doctor_scope
+    if doctor_scope.IS_DOCTOR:
+        if not isinstance(cron_provider, InProcessCronScheduler):
+            raise RuntimeError("Doctor requires the built-in scheduler")
+        cron_profile_homes = doctor_scope.homes()
     cron_start_kwargs: Dict[str, Any] = {"adapters": runner.adapters, "loop": asyncio.get_running_loop()}
 
-    if isinstance(cron_provider, InProcessCronScheduler) and cron_profile_homes:
+    if isinstance(cron_provider, InProcessCronScheduler) and (cron_profile_homes or doctor_scope.IS_DOCTOR):
         # Live enumerator: the ticker re-reads profiles/ every cycle so a profile created while
         # the gateway runs gets its jobs fired without a restart (hot-serve).
         cron_start_kwargs["profile_homes"] = lambda: _cron_tick_profile_homes(runner.config)

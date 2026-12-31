@@ -1283,7 +1283,14 @@ def _reclaim_fds_best_effort() -> None:
 
 def drain_delivery_queue(adapters, loop) -> int:
     """Send queued worker results through this gateway's live adapters."""
+    from gateway import doctor_scope
+    if not doctor_scope.current_store_allowed():
+        return 0
     from cron.delivery_queue import _path, drain
+    if doctor_scope.IS_DOCTOR:
+        from hermes_constants import get_hermes_home
+        if _path() != get_hermes_home() / "cron" / "deliveries.db":
+            return 0
 
     # Only restart-safe workers create the queue file.  Every gateway (macOS,
     # Windows, launchd, Docker) runs this housekeeping tick, so skip the sqlite

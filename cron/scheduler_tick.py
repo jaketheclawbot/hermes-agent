@@ -39,6 +39,9 @@ def tick(verbose=True, adapters=None, loop=None, sync=True, *, can_dispatch=None
     # A plugin runs this profile's backend elsewhere, and that backend ticks this store: leave the
     # lock, the due scan and every job (``no_agent`` scripts build no agent) to it. Checked here
     # because every in-process ticker ends in this call, whatever gate its caller applied.
+    from gateway.doctor_scope import current_store_allowed
+    if not current_store_allowed():
+        return 0
     if run_elsewhere_for_home(get_hermes_home()) is not None:
         return 0
 

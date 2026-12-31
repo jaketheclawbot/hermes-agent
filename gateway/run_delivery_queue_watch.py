@@ -43,7 +43,10 @@ class DeliveryQueueWatch:
         from cron.delivery_queue import queue_path
 
         stamps = []
+        from gateway import doctor_scope
         for home in self._served:
+            if doctor_scope.IS_DOCTOR and ("doctor", home) not in doctor_scope.homes():
+                continue
             path = queue_path(home)
             for candidate in (path, path.with_name(path.name + "-wal")):
                 try:

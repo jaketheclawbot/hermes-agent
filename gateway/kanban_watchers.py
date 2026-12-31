@@ -15,6 +15,8 @@ import time
 from pathlib import Path
 from typing import Any, Optional
 
+from gateway import doctor_scope
+
 from gateway.kanban_watchers_common import (
     _acquire_singleton_lock,
     _kanban_dispatch_allowed,
@@ -68,6 +70,8 @@ class GatewayKanbanWatchersMixin:
         dispatcher respawned a crashed task). All SQLite work runs in a thread;
         one tick's failure never stops the next.
         """
+        if doctor_scope.IS_DOCTOR:
+            return  # shared board notifier also advances cursors and runs GC
         try:
             from hermes_cli.config import load_config as _load_config
 
@@ -213,6 +217,8 @@ class GatewayKanbanWatchersMixin:
         toggle and the concurrency caps, which are re-read every tick. The env var is an escape hatch to
         disable without editing YAML.
         """
+        if doctor_scope.IS_DOCTOR:
+            return None  # never acquire the shared dispatcher lock
         try:
             from hermes_cli.config import load_config as _load_config
         except Exception:

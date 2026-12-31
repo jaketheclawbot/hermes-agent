@@ -14,6 +14,8 @@ from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Any
 
+from gateway import doctor_scope
+
 logger = logging.getLogger(__name__)
 
 # Cap for exponential tick backoff during fd exhaustion (interval doubled per failure).
@@ -448,6 +450,8 @@ def fire_overdue_jobs(
 def resolve_cron_scheduler() -> CronScheduler:
     """Resolve ``cron.provider``; missing/failing/unavailable providers fall back to the built-in
     with a warning — cron must never be left without a trigger."""
+    if doctor_scope.IS_DOCTOR:
+        return InProcessCronScheduler()
     name = ""
     try:
         from hermes_cli.config import cfg_get, load_config
@@ -508,6 +512,8 @@ def effective_cron_scheduler(provider: CronScheduler | None = None, *, ticked=()
     provider = provider or resolve_cron_scheduler()
     if isinstance(provider, InProcessCronScheduler):
         return provider
+    if doctor_scope.IS_DOCTOR:
+        return InProcessCronScheduler()
     return scheduler_for_profile_mode(provider, multiplex_profiles=cron_registry_profile_count(ticked) > 1)
 
 
@@ -515,6 +521,8 @@ def disarm_external_schedules(provider: CronScheduler, homes) -> None:
     """Cancel *provider*'s triggers for every job in *homes*' stores, armed before the host fell back
     to the built-in ticker (which now fires them). Best-effort and idempotent: one failure never stops
     the rest."""
+    if doctor_scope.IS_DOCTOR:
+        return  # never mutate the shared external registry
     from cron.jobs import load_jobs
     from tui_gateway.launch_profile_policy import launch_body, launch_profile_scope_if_multiplexed
     job_ids: set[str] = set()
@@ -567,6 +575,24 @@ class InProcessCronScheduler(CronScheduler):
         # jobs actually fire instead of languishing in a store no ticker owns (#69377). Without this, only
         # the process-global HERMES_HOME (the default profile) is ticked. Heartbeats and recovery are also
         # scoped per profile so `hermes cron status` reflects liveness for every profile independently.
+        if doctor_scope.IS_DOCTOR:
+            # Even the legacy single-store path must bind the verified home.
+            # Recovery and the first heartbeat run BEFORE the per-cycle gate.
+            requested = profile_homes
+
+            def scoped_homes():
+                allowed = doctor_scope.homes()
+                if not allowed or not requested:
+                    return allowed
+                entries = requested() if callable(requested) else requested
+                for entry in entries:
+                    name, home = _profile_entry(entry)
+                    if name in (None, "doctor") and Path(home) == allowed[0][1]:
+                        return allowed
+                return []
+
+            profile_homes = scoped_homes
+            default_profile = "doctor"
         if profile_homes is not None and (callable(profile_homes) or profile_homes):
             self._start_multiplex(
                 stop_event, profile_homes=profile_homes, adapters=adapters, loop=loop,
@@ -664,6 +690,8 @@ class InProcessCronScheduler(CronScheduler):
         from cron.scheduler_preflight import primary_routes_pass
 
         initial_homes = _existing_profile_homes(profile_homes)
+        if doctor_scope.IS_DOCTOR and profile_gate is not None:
+            initial_homes = [entry for entry in initial_homes if profile_gate(*_profile_entry(entry))]
         register_ticked_homes([_profile_entry(entry)[1] for entry in initial_homes])
         logger.info(
             "Multiplex cron scheduler started for %d profile(s): %s%s",
