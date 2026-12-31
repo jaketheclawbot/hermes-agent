@@ -31,29 +31,35 @@ class DeliveryQueueWatch:
     def __init__(self, homes: Callable[[], Iterable[Optional[Path]]], drain: Callable[[], None]) -> None:
         self._homes = homes
         self.drain = drain
-        self._served: list = list(homes())
+        self._files = self._queue_files()
         self._seen = self._stamp()
 
     def refresh_homes(self) -> None:
         """Re-resolve the served profiles once per tick (a directory read under multiplex),
         not on every poll; a profile that appears mid-interval is drained by the tick itself."""
-        self._served = list(self._homes())
+        self._files = self._queue_files()
+
+    def _queue_files(self) -> tuple[Path, ...]:
+        """Each served profile's queue file and WAL. Resolving a home walks its path for links, so it happens here,
+        once per tick, and the one-second poll only stats the answers."""
+        from cron.delivery_queue import queue_path
+        from gateway import doctor_scope
+
+        homes = list(self._homes())
+        if doctor_scope.IS_DOCTOR:  # carried: Doctor watches only its own scheduling home, never the ambient one
+            allowed = doctor_scope.homes()
+            homes = [home for home in homes if ("doctor", home) in allowed]
+        return tuple(file for path in map(queue_path, homes)
+                     for file in (path, path.with_name(path.name + "-wal")))
 
     def _stamp(self) -> tuple:
-        from cron.delivery_queue import queue_path
-
         stamps = []
-        from gateway import doctor_scope
-        for home in self._served:
-            if doctor_scope.IS_DOCTOR and ("doctor", home) not in doctor_scope.homes():
+        for file in self._files:
+            try:
+                info = os.stat(file)
+            except OSError:
                 continue
-            path = queue_path(home)
-            for candidate in (path, path.with_name(path.name + "-wal")):
-                try:
-                    info = os.stat(candidate)
-                except OSError:
-                    continue
-                stamps.append((str(candidate), info.st_mtime_ns, info.st_size))
+            stamps.append((str(file), info.st_mtime_ns, info.st_size))
         return tuple(stamps)
 
     def changed(self) -> bool:

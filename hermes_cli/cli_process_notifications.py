@@ -56,8 +56,8 @@ class CLIProcessNotificationsMixin:
         from terminal_backends.process_registry import process_registry
         from agent.subagents.background import claim_event_delivery, complete_event_delivery
         from agent.completion_notices.rendering import (
-            HEARTBEAT_DISPLAY_KIND, ProcessNotificationBatch, TimelineNotification, group_process_notifications,
-            heartbeat_display_text)
+            HEARTBEAT_DISPLAY_KIND, OPT_IN_WAKE_TYPES, ProcessNotificationBatch, TimelineNotification,
+            WAKE_NOTICE_KINDS, group_process_notifications, heartbeat_display_text)
 
         claimed = []
         for event, text in process_registry.drain_notifications(
@@ -68,10 +68,11 @@ class CLIProcessNotificationsMixin:
                 continue
             claimed.append((event, text, claim))
         if self._background_notifications_suppressed():
-            # Subagent results are not process notifications: they still land.
+            # Subagent results and async_rewake hook wakes are not process notifications: they still land.
+            # Carried: the suppressed rest is acknowledged now; visible ones only after their turn is durable.
             visible = []
             for event, text, claim in claimed:
-                if event.get("type") == "async_delegation":
+                if event.get("type") in OPT_IN_WAKE_TYPES:
                     visible.append((event, text, claim))
                 else:
                     complete_event_delivery(event, claim)
@@ -85,11 +86,14 @@ class CLIProcessNotificationsMixin:
                 pending = ProcessNotificationBatch(notifications)
             elif evt_type == "heartbeat":
                 pending = TimelineNotification(text, heartbeat_display_text(event), HEARTBEAT_DISPLAY_KIND)
-            else:
-                pending = TimelineNotification.for_delegation(text, event) if evt_type == "async_delegation" else text
+            elif (kind := WAKE_NOTICE_KINDS.get(evt_type)) is not None:
+                pending = TimelineNotification(text, kind.title(event), kind.display_kind)
+            elif evt_type == "async_delegation":
+                pending = TimelineNotification.for_delegation(text, event)
+            else:  # a single watch match or watch notice: typed, so no surface paints it as the user's words
                 from agent.notification_presentation import diagnostic_process_event
-                if diagnostic_process_event(event) and not isinstance(pending, TimelineNotification):
-                    pending = TimelineNotification(text, text, "internal_notification", "diagnostic")
+                pending = TimelineNotification(text, text, "internal_notification",
+                                               "diagnostic" if diagnostic_process_event(event) else "result")
             deliveries = tuple((item, claims[id(item)]) for item, _text in notifications)
             self._pending_input.put(
                 _DurableCompletionMessage(pending, event, deliveries[0][1], deliveries)

@@ -121,6 +121,9 @@ def build_cron_parser(subparsers, *, cmd_cron: Callable) -> None:
         help="Catch-up window override in minutes (0-1440) for a cron schedule. "
             "Default: half the period, clamped to 2-120 minutes. 0 = never catch up "
             "(a missed occurrence is skipped, not run late).")
+    cron_create.add_argument("--jitter-seconds", dest="jitter_seconds",
+        help="Start each cron slot a fixed 0..N seconds late (max 3600), so jobs sharing a "
+            "schedule don't all fire at once. Never early; one-shots and manual runs are exact.")
     cron_create.add_argument("--fallback-providers", dest="fallback_providers",
         help="This job's own fallback chain as JSON (same shape as config fallback_providers), "
             "walked even when the job is pinned; '[]' disables fallback.")
@@ -205,6 +208,8 @@ def build_cron_parser(subparsers, *, cmd_cron: Callable) -> None:
     cron_edit.add_argument("--grace-minutes", dest="grace_minutes",
         help="Catch-up window override in minutes (0-1440). 0 = never catch up. "
             "Pass empty string to restore the computed window.")
+    cron_edit.add_argument("--jitter-seconds", dest="jitter_seconds",
+        help="Fixed late start of 0..N seconds (max 3600) for each cron slot. 0 clears.")
     cron_edit.add_argument("--fallback-providers", dest="fallback_providers",
         help="This job's own fallback chain as JSON, e.g. "
             "'[{\"provider\": \"openrouter\", \"model\": \"z-ai/glm-5.2\"}]' (same shape as "
