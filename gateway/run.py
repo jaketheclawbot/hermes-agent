@@ -1545,7 +1545,7 @@ def _cron_tick_profile_homes(config: object) -> list[tuple[str, Path]]:
     already skips ``active``."""
     from hermes_cli.profiles import get_active_profile_name, get_profile_dir
 
-    if doctor_scope.IS_DOCTOR:
+    if doctor_scope.is_doctor():
         return doctor_scope.homes()
     homes = _multiplex_profile_homes(config)
     active = get_active_profile_name() or "default"  # launch profile, pre-identity (ticker boot)
@@ -1572,7 +1572,7 @@ def _cron_profile_gate(name: str, home: Path) -> bool:
     bare ``_check_gateway_running`` reports "running" for every home we serve — standing us down
     from all of them and stopping cron host-wide.
     """
-    if doctor_scope.IS_DOCTOR and (name, Path(home)) not in doctor_scope.homes():
+    if doctor_scope.is_doctor() and (name, Path(home)) not in doctor_scope.homes():
         return False
     from gateway.run_sessions_only import owner_is_sessions_only as sessions_only  # it runs no ticker
     from gateway.status import get_running_pid, resolve_gateway_liveness
@@ -1581,7 +1581,7 @@ def _cron_profile_gate(name: str, home: Path) -> bool:
             profile_dir=Path(home), use_cache=False,
             pid_probe=lambda path: get_running_pid(path, cleanup_stale=False))
     except Exception as exc:
-        if doctor_scope.IS_DOCTOR:
+        if doctor_scope.is_doctor():
             logger.warning("Doctor ticker held: liveness probe failed: %s", exc)
             return False
         logger.debug("Cron profile gate probe failed for %s (ticking it): %s", name, exc)
@@ -3982,7 +3982,7 @@ def _housekeeping_channel_directory(adapters, loop) -> None:
 def _housekeeping_misfire_catch_up(cron_provider, adapters, loop) -> None:
     """External cron providers only: fire jobs whose time passed with no external fire delivered (dead
     loopback hop). No-op for the built-in ticker; enforces misfire_grace_minutes; CAS claim de-dupes."""
-    if doctor_scope.IS_DOCTOR:
+    if doctor_scope.is_doctor():
         return  # Doctor only runs the built-in ticker
     from cron.scheduler_provider import fire_overdue_jobs
     caught_up = fire_overdue_jobs(cron_provider, adapters=adapters, loop=loop)
@@ -4099,7 +4099,7 @@ def _housekeeping_checkpoint_prune() -> None:
 
 
 def _cron_queue_homes(runner) -> list:
-    if doctor_scope.IS_DOCTOR:
+    if doctor_scope.is_doctor():
         return [home for _, home in doctor_scope.homes()]
     return [home for _, home in _handoff_watch_scopes(runner)] if runner is not None else [None]
 
@@ -4110,7 +4110,7 @@ def _drain_restart_safe_cron_deliveries(adapters, loop, runner=None) -> None:
     from cron import scheduler as cron_scheduler
     from cron import scheduler_preflight as sched_preflight
 
-    if doctor_scope.IS_DOCTOR:
+    if doctor_scope.is_doctor():
         from cron.scheduler_provider import _profile_cron_scope
         for home in _cron_queue_homes(runner):
             if adapters is not None:

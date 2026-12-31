@@ -555,8 +555,6 @@ def test_tool_progress_mode_follows_profile_through_the_real_scoping_seam(monkey
     (root / ".env").write_text("HERMES_TOOL_PROGRESS_MODE=log\n")
     (beta / ".env").write_text("HERMES_TOOL_PROGRESS_MODE=verbose\n")
     monkeypatch.setenv("HERMES_HOME", str(root))
-    # Import first: gateway.run's carried doctor_scope resolves the launch home (with ``home=``) at import.
-    importlib.import_module("gateway.run")
     monkeypatch.setattr("hermes_constants.get_default_hermes_root", lambda: root)
 
     prev_multiplex = secret_scope.is_multiplex_active()

@@ -1305,7 +1305,7 @@ def drain_delivery_queue(adapters, loop) -> int:
     if not doctor_scope.current_store_allowed():
         return 0
     from cron.delivery_queue import _path, drain
-    if doctor_scope.IS_DOCTOR:
+    if doctor_scope.is_doctor():
         from hermes_constants import get_hermes_home
         if _path() != get_hermes_home() / "cron" / "deliveries.db":
             return 0

@@ -46,7 +46,7 @@ class DeliveryQueueWatch:
         from gateway import doctor_scope
 
         homes = list(self._homes())
-        if doctor_scope.IS_DOCTOR:  # carried: Doctor watches only its own scheduling home, never the ambient one
+        if doctor_scope.is_doctor():  # carried: Doctor watches only its own scheduling home, never the ambient one
             allowed = doctor_scope.homes()
             homes = [home for home in homes if ("doctor", home) in allowed]
         return tuple(file for path in map(queue_path, homes)

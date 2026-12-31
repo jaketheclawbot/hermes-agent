@@ -450,7 +450,7 @@ def fire_overdue_jobs(
 def resolve_cron_scheduler() -> CronScheduler:
     """Resolve ``cron.provider``; missing/failing/unavailable providers fall back to the built-in
     with a warning — cron must never be left without a trigger."""
-    if doctor_scope.IS_DOCTOR:
+    if doctor_scope.is_doctor():
         return InProcessCronScheduler()
     name = ""
     try:
@@ -512,7 +512,7 @@ def effective_cron_scheduler(provider: CronScheduler | None = None, *, ticked=()
     provider = provider or resolve_cron_scheduler()
     if isinstance(provider, InProcessCronScheduler):
         return provider
-    if doctor_scope.IS_DOCTOR:
+    if doctor_scope.is_doctor():
         return InProcessCronScheduler()
     return scheduler_for_profile_mode(provider, multiplex_profiles=cron_registry_profile_count(ticked) > 1)
 
@@ -521,7 +521,7 @@ def disarm_external_schedules(provider: CronScheduler, homes) -> None:
     """Cancel *provider*'s triggers for every job in *homes*' stores, armed before the host fell back
     to the built-in ticker (which now fires them). Best-effort and idempotent: one failure never stops
     the rest."""
-    if doctor_scope.IS_DOCTOR:
+    if doctor_scope.is_doctor():
         return  # never mutate the shared external registry
     from cron.jobs import load_jobs
     from tui_gateway.launch_profile_policy import launch_body, launch_profile_scope_if_multiplexed
@@ -575,7 +575,7 @@ class InProcessCronScheduler(CronScheduler):
         # jobs actually fire instead of languishing in a store no ticker owns (#69377). Without this, only
         # the process-global HERMES_HOME (the default profile) is ticked. Heartbeats and recovery are also
         # scoped per profile so `hermes cron status` reflects liveness for every profile independently.
-        if doctor_scope.IS_DOCTOR:
+        if doctor_scope.is_doctor():
             # Even the legacy single-store path must bind the verified home.
             # Recovery and the first heartbeat run BEFORE the per-cycle gate.
             requested = profile_homes
@@ -690,7 +690,7 @@ class InProcessCronScheduler(CronScheduler):
         from cron.scheduler_preflight import primary_routes_pass
 
         initial_homes = _existing_profile_homes(profile_homes)
-        if doctor_scope.IS_DOCTOR and profile_gate is not None:
+        if doctor_scope.is_doctor() and profile_gate is not None:
             initial_homes = [entry for entry in initial_homes if profile_gate(*_profile_entry(entry))]
         register_ticked_homes([_profile_entry(entry)[1] for entry in initial_homes])
         logger.info(
