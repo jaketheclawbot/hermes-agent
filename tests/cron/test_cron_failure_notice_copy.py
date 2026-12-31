@@ -9,10 +9,27 @@ import re
 
 from cron import scheduler
 from cron.scheduler import _compose_run_delivery, _summarize_cron_failure_for_delivery
-from hermes_constants import display_hermes_home
 
 JOB = {"name": "Morning brief", "id": "ab12cd34"}
 _HTTP_LEAD = re.compile(r"failed: (HTTP|Error code:|provider )")
+
+
+# Carried (Jake): cron failures are delivered as the structured incident report of
+# cron/failure_report.scheduler_report (Julian, bbd213d53c / 8270c90982): **Why:** carries the
+# vetted cause only, and the run-log path and upstream's closing sentences ("No model was invoked",
+# "Run log:") are deliberately trimmed out of the concise notice; details stay behind
+# `hermes cron runs <id>`. These helpers assert the same contract on that shape: a script/source
+# failure is reported as such (its Why names no model service), with the run-history command.
+def _why(msg):
+    found = re.search(r"\*\*Why:\*\* (.*)", msg)
+    assert found, msg
+    return found.group(1)
+
+
+def _is_source_failure_notice(msg):
+    why = _why(msg)
+    return ("model" not in why.lower() and "sign-in" not in why.lower()
+            and f"**Details:** `hermes cron runs {JOB['id']}`" in msg)
 
 
 def _no_chain(monkeypatch):
@@ -98,10 +115,11 @@ def test_crashed_monitor_script_is_not_a_provider_failure_and_its_output_stays_l
     assert ok is False and error.startswith("Script exited with code 1"), error
     text, *_ = _compose_run_delivery(
         job, success=False, error=error, final_response=final_response, output_file=tmp_path / "o.md")
-    assert "No model was invoked" in text and "did not finish successfully" in text, text
+    assert _is_source_failure_notice(text) and "did not finish successfully" in _why(text), text  # carried shape
     assert "model service" not in text and "sign in" not in text.lower(), text
     assert "secret-token" not in text and "Traceback" not in text, text
-    assert f"{display_hermes_home()}/cron/output/ab12cd34/" in text, text
+    # Carried: the run-log path is trimmed from the concise notice (8270c90982); the run history
+    # command asserted below is where the saved output is reached.
     assert "`hermes cron runs ab12cd34`" in text, text
 
 
@@ -129,7 +147,7 @@ def test_a_script_body_too_long_for_a_filename_stays_local(monkeypatch):
     job = {**JOB, "monitor_script": body}
     early, _, _ = scheduler._apply_monitor_gate(job, job["id"], job["name"], None)
     msg = _summarize_cron_failure_for_delivery(job, early[3])
-    assert "No model was invoked" in msg and "secret-token" not in msg, msg
+    assert _is_source_failure_notice(msg) and "secret-token" not in msg, msg
 
 
 def test_source_shapes_stay_local_while_real_provider_failures_keep_their_notice(monkeypatch):
@@ -145,7 +163,7 @@ def test_source_shapes_stay_local_while_real_provider_failures_keep_their_notice
             "Script exited with code 1\nstderr:\ncurl -u user:secret-token failed",
         ):
             msg = _summarize_cron_failure_for_delivery(job, text)
-            assert "No model was invoked" in msg and "never ran" not in msg, (text, msg)
+            assert _is_source_failure_notice(msg) and "never ran" not in msg, (text, msg)
             assert "model service" not in msg, (text, msg)
             assert "Authorization" not in msg and "429" not in msg and "secret-token" not in msg, msg
     found = _summarize_cron_failure_for_delivery(
@@ -161,8 +179,8 @@ def test_source_shapes_stay_local_while_real_provider_failures_keep_their_notice
     assert "AI model service did not respond in time" in _summarize_cron_failure_for_delivery(
         JOB, "Request timed out.")
     # A crash message that merely starts with the word is not the runner's interpreter refusal.
-    assert "No model was invoked" not in _summarize_cron_failure_for_delivery(
-        JOB, "interpreter shutdown while the provider request timed out")
+    assert not _is_source_failure_notice(_summarize_cron_failure_for_delivery(
+        JOB, "interpreter shutdown while the provider request timed out"))
     assert "rejected the sign-in" in _summarize_cron_failure_for_delivery(
         JOB, "RuntimeError: HTTP 401: User not found.")
 
@@ -197,7 +215,7 @@ def test_every_runner_refusal_takes_the_script_notice_without_echoing_its_values
     for job in (JOB, {**JOB, "no_agent": True}):
         for error in refusals:
             msg = _summarize_cron_failure_for_delivery(job, error)
-            assert "No model was invoked" in msg and "model service" not in msg, (error, msg)
+            assert _is_source_failure_notice(msg) and "model service" not in msg, (error, msg)
             assert "secret-token" not in msg, (error, msg)
 
 
@@ -216,7 +234,7 @@ def test_a_value_pasted_into_script_or_interpreter_keeps_its_cause_but_not_its_t
         (_resolve_cron_interpreter("~/" + key + "python3")[1], "Interpreter not found"),
     ):
         msg = _summarize_cron_failure_for_delivery(JOB, error)
-        assert f"failed: {cause}. No model was invoked" in msg and key not in msg, msg
+        assert _why(msg).startswith(cause) and _is_source_failure_notice(msg) and key not in msg, msg
     prompt = _build_job_prompt({**JOB, "prompt": "Report status.", "script": key})
     assert "Script not found" in prompt and key not in prompt, prompt
     msg = _summarize_cron_failure_for_delivery(JOB, _resolve_script_path("report.py")[1])
@@ -232,7 +250,7 @@ def test_script_output_quoting_the_preflight_marker_is_still_a_script_failure(mo
     error = "Script exited with code 1\nstderr:\n[blocked_config] curl -u user:secret-token failed"
     text, blocked, *_ = _compose_run_delivery(
         JOB, success=False, error=error, final_response="", output_file=tmp_path / "o.md")
-    assert blocked is False and "No model was invoked" in text, text
+    assert blocked is False and _is_source_failure_notice(text), text
     assert "secret-token" not in text, text
 
 
