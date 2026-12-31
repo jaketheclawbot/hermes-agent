@@ -110,8 +110,13 @@ class TestResolveChannelPrompts:
         }
         assert adapter._resolve_channel_prompt("999", parent_id="200") == "Thread override"
 
-    def test_build_message_event_sets_channel_prompt(self):
+    def test_build_message_event_sets_channel_prompt(self, monkeypatch):
         adapter = _make_adapter()
+        # The module-level mock above has no ``Message``, so the adapter imported with discord
+        # unavailable (``discord = None``); _build_slash_event reads discord.DMChannel/Thread.
+        import plugins.platforms.discord.adapter as adapter_mod
+        if adapter_mod.discord is None:
+            monkeypatch.setattr(adapter_mod, "discord", sys.modules["discord"])
         adapter.config.extra = {"channel_prompts": {"321": "Command prompt"}}
         adapter.build_source = MagicMock(return_value=SimpleNamespace())
 
