@@ -1033,6 +1033,87 @@ def _index_healed_rows_for_trigram(holder: StoreHolder, cursor: sqlite3.Cursor, 
 
 # ── _init_schema ───────────────────────────────────────────────────────
 
+_INDEX_DDL_RE = re.compile(r"^CREATE (?:UNIQUE )?INDEX\b.*?;", flags=re.MULTILINE | re.DOTALL)
+_INDEX_NAME_RE = re.compile(r"^CREATE (?:UNIQUE )?INDEX IF NOT EXISTS (\w+)", flags=re.IGNORECASE)
+
+# Every index a query names with ``INDEXED BY``. Such a query raises "no such index" when the
+# index is missing, so a deferred open must never leave one of these absent. The UID index
+# (``idx_messages_session_any_uid``) is not here: upstream builds it on housekeeping and every
+# query naming it checks ``uid_rows._has_index`` first. tests/hermes_state keeps this in sync
+# with the source tree.
+QUERY_NAMED_INDEXES = frozenset({
+    "idx_messages_session", "idx_messages_session_id", "idx_messages_assistant_calls_by_session",
+    "idx_messages_session_active", "idx_messages_display_page", "idx_messages_display_backfill",
+    "idx_messages_display_identity", "idx_messages_session_uid",
+    "idx_state_meta_local_policy_target", "idx_state_meta_local_target",
+})
+
+
+_INDEX_DDL_WITH_NOTES_RE = re.compile(r"^(?:--[^\n]*\n)*CREATE (?:UNIQUE )?INDEX\b.*?;", flags=re.MULTILINE | re.DOTALL)
+
+
+def _strip_index_ddl(ddl: str) -> str:
+    """*ddl* without its CREATE INDEX statements (and the comment lines that introduce them)."""
+    return _INDEX_DDL_WITH_NOTES_RE.sub("", ddl)
+
+
+def _index_ddl_by_name() -> dict[str, str]:
+    from ._schema_ddl import (
+        LOCAL_LINEAGE_INDEX_SQL, LOCAL_POLICY_TARGET_INDEX_SQL, LOCAL_RECEIPT_TARGET_INDEX_SQL,
+    )
+    out: dict[str, str] = {}
+    statements = _INDEX_DDL_RE.findall(SCHEMA_SQL) + _INDEX_DDL_RE.findall(DEFERRED_INDEX_SQL) + [
+        LOCAL_LINEAGE_INDEX_SQL, LOCAL_POLICY_TARGET_INDEX_SQL, LOCAL_RECEIPT_TARGET_INDEX_SQL]
+    for sql in statements:
+        if m := _INDEX_NAME_RE.match(sql.strip()):
+            out[m.group(1)] = sql.strip()
+    return out
+
+
+def _store_is_empty(cursor: sqlite3.Cursor) -> bool:
+    """True when no transcript rows exist (a new store, or tables not created yet)."""
+    for table in ("messages", "sessions"):
+        try:
+            if cursor.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone() is not None:
+                return False
+        except sqlite3.OperationalError:  # no such table: a new store
+            continue
+    return True
+
+
+# A missing index on a table at most this many rows is built at startup even when deferred:
+# the build is milliseconds and the queries it serves never run as full scans meanwhile.
+SMALL_TABLE_INDEX_ROWS = 50_000
+_INDEX_TABLE_RE = re.compile(r"\bON\s+(\w+)\s*\(", flags=re.IGNORECASE)
+
+
+def _table_is_small(cursor: sqlite3.Cursor, table: str) -> bool:
+    try:
+        return cursor.execute(f"SELECT count(*) FROM (SELECT 1 FROM {table} LIMIT ?)",
+                              (SMALL_TABLE_INDEX_ROWS + 1,)).fetchone()[0] <= SMALL_TABLE_INDEX_ROWS
+    except sqlite3.OperationalError:
+        return False
+
+
+def _create_missing_query_named_indexes(cursor: sqlite3.Cursor) -> list[str]:
+    """Build, on a deferred open, every missing index a query names with INDEXED BY (whatever
+    the table size: without it the query fails), plus any missing index on a small table."""
+    existing = {r[0] for r in cursor.execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
+    ddl = _index_ddl_by_name()
+    wanted = set(QUERY_NAMED_INDEXES - existing)
+    for name in set(ddl) - existing - wanted:
+        if (m := _INDEX_TABLE_RE.search(ddl[name])) and _table_is_small(cursor, m.group(1)):
+            wanted.add(name)
+    built = []
+    for name in sorted(wanted):
+        started = time.monotonic()
+        report_startup_progress(600.0, phase=f"state_db_index_{name}")
+        cursor.execute(ddl[name])
+        built.append(name)
+        logger.info("state.db lacked index %s; built it at startup in %.2fs", name, time.monotonic() - started)
+    return built
+
+
 def _init_schema(holder: StoreHolder, *, for_fts_repair: bool = False):
     """Create tables and FTS if missing, reconcile columns, run data migrations. Column
     additions are declarative via _reconcile_columns(), so reordered migrations can
@@ -1046,11 +1127,15 @@ def _init_schema(holder: StoreHolder, *, for_fts_repair: bool = False):
     if conn is None:
         raise sqlite3.ProgrammingError(f"SessionDB for {holder.db_path} is closed")
     cursor = conn.cursor()
-    if getattr(holder, "_defer_fts_initialization", False):
+    # Carried deferral: on a large EXISTING store, index builds wait for post-readiness maintenance.
+    # A store whose transcript tables are empty has nothing to scan, so its schema is initialised
+    # in full now (every index a query names with INDEXED BY, every trigger, schema_version); only
+    # FTS setup still waits for maintenance there.
+    defer_fts = bool(getattr(holder, "_defer_fts_initialization", False))
+    defer = defer_fts and not _store_is_empty(cursor)
+    if defer:
         # Canonical tables/columns stay synchronous; derived index scans do not.
-        import re
-        cursor.executescript(re.sub(r"^CREATE (?:UNIQUE )?INDEX\b.*?;", "", SCHEMA_SQL,
-                                    flags=re.MULTILINE | re.DOTALL))
+        cursor.executescript(_strip_index_ddl(SCHEMA_SQL))
     else:
         cursor.executescript(SCHEMA_SQL)
 
@@ -1072,7 +1157,14 @@ def _init_schema(holder: StoreHolder, *, for_fts_repair: bool = False):
     _heal_session_model_usage_pk(holder, cursor)
     _heal_reset_rows_carrying_a_delegate_marker(holder, cursor)
 
-    if getattr(holder, "_defer_fts_initialization", False):
+    if defer:
+        # Triggers are cheap DDL (no scan) and keep row-level invariants (message_uid, display
+        # order, turn clock, list revision) for writes made before maintenance.
+        _execute_ddl_skipping_settled_triggers(cursor, _strip_index_ddl(DEFERRED_INDEX_SQL))
+        _execute_ddl_skipping_settled_triggers(cursor, SESSIONS_LIST_REVISION_SQL)
+        # A query naming a missing index with INDEXED BY fails outright ("no such index"), so
+        # those are built now if absent (only an upgrade that adds one pays this); the rest wait.
+        _create_missing_query_named_indexes(cursor)
         holder._fts_maintenance_pending = True
         holder._fts_enabled = holder._trigram_available = False
         holder._conn.commit()
@@ -1147,6 +1239,10 @@ def _init_schema(holder: StoreHolder, *, for_fts_repair: bool = False):
             raise StoreContention("the store's own search index recovery is pending")
         holder._fts_enabled = fts5_available
         holder._trigram_available = fts5_available and _trigram_tokenizer_available(holder, cursor)
+    elif defer_fts:
+        # Empty store opened for deferred startup: schema is complete, FTS waits for maintenance.
+        holder._fts_maintenance_pending = True
+        holder._fts_enabled = holder._trigram_available = False
     elif fts5_available:
         _init_fts(holder, cursor)
         _stamp_settled_fts_layout(holder, cursor)
