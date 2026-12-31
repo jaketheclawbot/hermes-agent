@@ -1429,6 +1429,14 @@ class ProcessRegistry(ProcessTerminationMixin, ProcessCheckpointMixin, ProcessOu
                     return
                 turn["observed"].add(session_id)
             self._completion_consumed.add(session_id)
+            if turn is None and session_id in self._pending_terminal_entries:
+                # No owning parent turn observed this (a cron or worker agent, a bare tool call), so
+                # no turn acceptance will ever acknowledge the durable outcome. Left pending, its
+                # watcher would poll forever (and hold restart_when_idle), and a restart would
+                # replay the handled result as a stale completion turn. Acknowledge it now; if the
+                # checkpoint write fails, keep retrying through the accepted-ack rail.
+                if not self.acknowledge_terminal_notification(session_id):
+                    self._accepted_terminal_ack_retries.add(session_id)
 
     @staticmethod
     def _exit_fields(session: ProcessSession) -> dict:
