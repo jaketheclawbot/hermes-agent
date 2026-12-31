@@ -735,7 +735,7 @@ class GatewayTurnProgressMixin:
                 raw_limit = int(adapter.max_message_length_for_chat(ctx.source.chat_id) or 4000)
                 len_fn = adapter.message_len_fn_for_chat(ctx.source.chat_id)
         return self._ProgressEditState(
-            adapter=adapter, progress_lines=[], progress_msg_id=ctx.initial_progress_msg_id,
+            adapter=adapter, progress_lines=[], progress_msg_id=getattr(ctx, "initial_progress_msg_id", None),
             rolling_header="⏳ Working…" if ctx.progress_grouping == "rolling" else None,
             # "separate" = one message per tool (pre-v0.9 behavior)
             can_edit=ctx.progress_grouping != "separate",

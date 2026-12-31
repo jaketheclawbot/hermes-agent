@@ -728,7 +728,7 @@ class CredentialPool(CredentialPoolSelectionMixin, CredentialPoolAdminMixin, Cre
             return entry
         display = spec[0]
         is_codex = self.provider == "openai-codex"
-        sources = ("device_code",)  # manual accounts must never adopt singleton tokens
+        sources = ("device_code", "manual:device_code") if is_codex else ("device_code",)
         if entry.source not in sources:
             return entry
         try:
