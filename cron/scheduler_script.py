@@ -152,6 +152,21 @@ exec(code, main.__dict__)
 """
 
 
+def _running_interpreter_has_dependencies(store_python: Optional[Path]) -> bool:
+    """Whether ``sys.executable`` can run a cron script by itself: it is not the bare store Python
+    (#123044: that one has the repo and site-packages only on its in-process path) and it can
+    import Hermes' core dependencies from its own environment."""
+    import importlib.util
+    try:
+        if store_python is not None and Path(sys.executable).resolve() == Path(store_python).resolve():
+            return False
+    except OSError:
+        return False
+    if sys.prefix == sys.base_prefix:
+        return False  # not a virtual environment: no dependency set of its own
+    return all(importlib.util.find_spec(name) is not None for name in ("httpx", "openai", "pydantic"))
+
+
 def _posix_cron_script_argv(script: Path) -> tuple[list[str], dict[str, str]]:
     """POSIX managed-store installs run cron ``.py`` scripts on the selected dependency venv's
     interpreter: the store Python has the repo and managed site-packages only on its in-process
@@ -171,6 +186,14 @@ def _posix_cron_script_argv(script: Path) -> tuple[list[str], dict[str, str]]:
     # commit runs on its OWN interpreter here, so there is no ABI mix (#122183).
     python = project_python(repo)
     if not python.is_file():
+        if _running_interpreter_has_dependencies(resolve_store_python(repo)):
+            # Carried: an external venv runs this Hermes (no committed PM environment) and a tool
+            # store appeared beside it (a plugin update or LSP install provisioned one). The store
+            # names no environment for this tree, but the interpreter already running Hermes has
+            # its dependencies, so the script runs there exactly as with no store at all.
+            logger.info("Cron script %s: no committed dependency environment (%s); running on %s",
+                        script.name, python, sys.executable)
+            return [sys.executable, str(script)], {}
         # The caller's interpreter is the bare store Python here — the #123044 failure mode.
         raise RuntimeError(f"dependency environment interpreter is missing: {python}")
     return ([str(python), "-c", _POSIX_SCRIPT_BOOTSTRAP, str(repo), str(script)],

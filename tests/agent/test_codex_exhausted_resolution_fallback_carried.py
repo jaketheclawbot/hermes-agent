@@ -198,3 +198,32 @@ def test_vision_fallback_also_unavailable_fails_clearly(env, monkeypatch):
                         lambda provider=None, **k: (provider, None, None))
     with pytest.raises(aux.AuxiliaryClientUnavailable):
         _vision_route()
+
+
+# ---- early-reopen probe on a FIRST resolve (new session, cron run, subagent) ---------------------
+
+def test_first_resolve_in_a_fresh_process_probes_and_uses_a_reopened_quota(env):
+    """The pool row says exhausted for 5 more days; the usage endpoint says quota is available."""
+    env.configure(state="exhausted")
+    env.usage.used = 12.0
+    from hermes_cli.runtime_provider import resolve_runtime_provider
+    runtime = resolve_runtime_provider(requested="openai-codex")
+    assert runtime["provider"] == "openai-codex" and env.usage.gets == 1
+    rows = json.loads((env.home / "auth.json").read_text())["credential_pool"]["openai-codex"]
+    assert rows[0].get("last_status") != "exhausted"
+
+
+def test_expired_token_without_refresh_grant_cannot_prove_reopening(env):
+    """A copy whose refresh token was stripped holds only an expired access token: the probe cannot
+    get a real answer with it, so the cooldown stands. A fixture effect, not a missing probe."""
+    env.configure(state="exhausted")
+    env.usage.used = 12.0
+    store = json.loads((env.home / "auth.json").read_text())
+    row = store["credential_pool"]["openai-codex"][0]
+    row["access_token"] = _jwt(time.time() - 60)
+    row.pop("refresh_token")
+    (env.home / "auth.json").write_text(json.dumps(store))
+    from hermes_cli.auth import AuthError
+    from hermes_cli.runtime_provider import resolve_runtime_provider
+    with pytest.raises(AuthError):
+        resolve_runtime_provider(requested="openai-codex")
