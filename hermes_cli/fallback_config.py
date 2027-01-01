@@ -121,6 +121,7 @@ def pre_agent_fallback_notice(
 # ── FALLBACK_ACTIVATED: the one greppable line per real switch onto a fallback route ─────────────
 # Format (an external watcher parses it; tests/agent/test_fallback_activated_event.py pins it):
 #   FALLBACK_ACTIVATED owner=<main|cron:<job_id>|delegate> from=<provider>/<model> to=<provider>/<model> reason=<class>
+# (carried: ``aux:<task>`` when an auxiliary task such as vision moves onto its configured fallback_chain)
 # Every value is one whitespace-free token ("-" when unknown); the provider is everything before the
 # FIRST "/" (models may contain "/"). ``reason`` is the classified failover reason on a mid-run switch
 # (``rate_limit``, ``billing``, ``server_error``...), the failed resolution's exception class at

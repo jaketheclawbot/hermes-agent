@@ -4112,6 +4112,16 @@ def _try_configured_fallback_chain(
     return None, None, ""
 
 
+def _log_aux_fallback_activated(task: Optional[str], from_provider: Any, from_model: Any,
+                                fb_label: str, fb_model: Any) -> None:
+    """FALLBACK_ACTIVATED for an auxiliary task that moved onto its configured fallback_chain entry."""
+    from hermes_cli.fallback_config import log_fallback_activated
+    match = re.match(r"fallback_chain\[\d+\]\(([^)]+)\)$", fb_label or "")
+    log_fallback_activated(owner=f"aux:{task or 'call'}", from_provider=from_provider, from_model=from_model,
+                           to_provider=match.group(1) if match else fb_label, to_model=fb_model,
+                           reason="no_credentials")
+
+
 def _try_configured_fallback_for_unavailable_client(
     task: Optional[str], failed_provider: str
 ) -> tuple[Optional[Any], Optional[str], str]:
@@ -7082,6 +7092,18 @@ def _resolve_call_client(
             api_key=resolved_api_key or api_key, async_mode=async_mode, main_runtime=main_runtime,
         )
         if client is None and resolved_provider != "auto" and not resolved_base_url:
+            # Carried: the task's own fallback_chain comes before the auto backends, exactly as on the
+            # text path below. Per call: the next call asks the primary again (its early-reopen probe
+            # included), so a reopened quota returns to it with no switch to undo.
+            fb_client, fb_model, fb_label = _try_configured_fallback_for_unavailable_client(
+                task, resolved_provider)
+            if fb_client is not None:
+                _log_aux_fallback_activated(task, resolved_provider, resolved_model or model, fb_label, fb_model)
+                client, final_model = fb_client, fb_model
+                if async_mode:
+                    client, final_model = _to_async_client(fb_client, fb_model or "", is_vision=True)
+                effective_provider = resolved_provider = fb_label or resolved_provider
+        if client is None and resolved_provider != "auto" and not resolved_base_url:
             logger.warning("Vision provider %s unavailable, falling back to auto vision backends",
                            resolved_provider)
             effective_provider, client, final_model = resolve_vision_provider_client(
@@ -7106,6 +7128,7 @@ def _resolve_call_client(
                     nous_detail = nous_credential_failure_detail() if _explicit == "nous" else None
                     raise AuxiliaryClientUnavailable(
                         nous_detail or missing_provider_credentials_message(_explicit))
+                _log_aux_fallback_activated(task, _explicit, resolved_model or model, fb_label, fb_model)
                 client, final_model = fb_client, fb_model
                 if async_mode:
                     client, final_model = _to_async_client(

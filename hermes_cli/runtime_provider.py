@@ -1670,6 +1670,10 @@ def resolve_runtime_with_fallback(config: Optional[dict[str, Any]], *, requested
             raise AuthError(f"No usable credentials for provider '{provider}'.", provider=provider, code="missing_credentials")
         return primary, None
     except AuthError as primary_exc:
+        if getattr(primary_exc, "code", None) == "invalid_provider":
+            # Carried: an unknown provider name is misconfiguration, not a credential state (see the
+            # docstring): never reroute a typo onto the fallback chain.
+            raise
         chain = get_fallback_chain(config)
         live = backups() if backups and not chain else None
         for entry in get_fallback_chain(live) if live else chain:
